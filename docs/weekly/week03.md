@@ -1,5 +1,8 @@
-2주차 진행 보고서 (수업 11주차)
-팀명: eight_team 팀 레포: https://github.com/junmk0530/bigdata_team_eight 작성일: 2026-11-18
+# 2주차 진행 보고서 (수업 11주차)
+
+**팀명:** eight_team
+**팀 레포:** https://github.com/junmk0530/bigdata_team_eight
+**작성일:** 2026-11-18
 
 ### 1. 목표
 
