@@ -5,7 +5,11 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 CACHE = DATA / "cache"
 LIVE = DATA / "live.json"
+ARCHIVE = DATA / "archive.json"
+COMPOSED = DATA / "composed.json"
+COMPARISONS = DATA / "comparisons.json"
 PROMPT = ROOT / "prompts" / "compare.txt"
+FIND = ROOT / "prompts" / "find.txt"
 ENV = ROOT / ".env"
 
 
