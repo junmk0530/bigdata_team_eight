@@ -1,13 +1,18 @@
-"""비교 글은 기사에 있는 문장만 남긴다."""
+"""다단계 Z.ai 비교 파이프라인(구조화 추출 -> 교차 비교 -> 원문 인용 대조)."""
 
 import hashlib
 import json
 import os
 import re
+import time
 
-from .paths import COMPARISONS, FIND, PROMPT, load_local_env
+from .paths import COMPARISONS, EXTRACT, FIND, PROMPT, SYNTHESIZE, load_local_env
+from .store import load_all_comparisons, save_comparison_record
 
 DIGITS = re.compile(r"\d+(?:\.\d+)?")
+FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.I)
+VALID_TYPES = {"number", "conclusion", "framing"}
+VALID_TONES = {"사실전달", "긍정·기대", "우려·비판", "갈등·대립"}
 
 
 def grounded_text(item: dict) -> str:
@@ -19,8 +24,12 @@ def grounded_text(item: dict) -> str:
     return " ".join(parts)
 
 
+def _norm(text: str) -> str:
+    return " ".join((text or "").split())
+
+
 def _blob(article: dict) -> str:
-    return " ".join(" ".join((article.get(part) or "").split()) for part in ("title", "summary", "body"))
+    return " ".join(_norm(article.get(part) or "") for part in ("title", "summary", "body"))
 
 
 def _digits_ok(text: str, articles: list[dict]) -> bool:
@@ -37,7 +46,7 @@ def _quotes_ok(quotes: list, articles: list[dict]) -> bool:
         sentence = quote.get("sentence") if isinstance(quote, dict) else ""
         if not isinstance(sentence, str) or not sentence.strip():
             return False
-        if not any(sentence in blob for blob in blobs):
+        if not any(_norm(sentence) in blob for blob in blobs):
             return False
     return True
 
@@ -68,32 +77,66 @@ def model_ready() -> bool:
     return bool(os.environ.get("ZAI_API_KEY") and os.environ.get("ZAI_MODEL"))
 
 
-def call_model(body: dict, prompt: str | None = None) -> dict | None:
+def parse_json_payload(raw_text: str) -> dict:
+    """코드펜스나 앞뒤 설명이 섞여도 JSON 객체를 안전하게 복구한다."""
+    text = (raw_text or "").strip()
+    if not text:
+        raise json.JSONDecodeError("empty content", "", 0)
+    cleaned = FENCE.sub("", text).strip()
+    try:
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, dict):
+            return parsed
+    except json.JSONDecodeError:
+        pass
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end > start:
+        parsed = json.loads(cleaned[start : end + 1])
+        if isinstance(parsed, dict):
+            return parsed
+    raise json.JSONDecodeError("no valid json object", cleaned, 0)
+
+
+def call_model(body: dict, prompt: str | None = None, max_tokens: int = 3000, retries: int = 1) -> dict | None:
     if not model_ready():
         return None
     key = os.environ["ZAI_API_KEY"]
     model = os.environ["ZAI_MODEL"]
     instruction = prompt if prompt is not None else PROMPT.read_text(encoding="utf-8").strip()
     import urllib.request
-    request = urllib.request.Request(
-        "https://api.z.ai/api/coding/paas/v4/chat/completions",
-        data=json.dumps({
+
+    last_error: Exception | None = None
+    for attempt in range(retries + 1):
+        payload = {
             "model": model,
             "temperature": 0.1,
-            "max_tokens": 4000,
+            "max_tokens": max_tokens,
+            "thinking": {"type": "disabled"},
             "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": instruction},
                 {"role": "user", "content": json.dumps(body, ensure_ascii=False)},
             ],
-        }).encode("utf-8"),
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(request, timeout=120) as response:
-        data = json.loads(response.read().decode("utf-8"))
-    content = data["choices"][0]["message"]["content"]
-    return json.loads(content)
+        }
+        request = urllib.request.Request(
+            "https://api.z.ai/api/coding/paas/v4/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=90) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            content = (data.get("choices") or [{}])[0].get("message", {}).get("content") or ""
+            return parse_json_payload(content)
+        except Exception as error:
+            last_error = error
+            if attempt < retries:
+                time.sleep(1.0)
+    if last_error:
+        raise last_error
+    return None
 
 
 def cache_key(body: dict) -> str:
@@ -145,8 +188,8 @@ def pack_issue(issue: dict) -> list[dict]:
         source = article.get("source") or UNKNOWN
         if source == UNKNOWN:
             continue
-        text = " ".join(((article.get("body") or article.get("summary") or "")).split())[:TEXT_LIMIT]
-        title = " ".join((article.get("title") or "").split())
+        text = _norm(article.get("body") or article.get("summary") or "")[:TEXT_LIMIT]
+        title = _norm(article.get("title") or "")
         row = {"source": source, "title": title, "publishedAt": article.get("publishedAt") or "", "text": text}
         current = best.get(source)
         if current is None or len(text) > len(current["text"]):
@@ -164,61 +207,178 @@ def _quoted_digits_ok(text: str, sentences: list[str]) -> bool:
     return all(number in allowed for number in DIGITS.findall(text.replace(",", "")))
 
 
-def accept_splits(raw, packed: list[dict]) -> list[dict] | None:
-    """모델이 고른 갈림 중, 인용이 그 매체 입력 안에 있는 것만 남긴다."""
-    if not isinstance(raw, dict) or not isinstance(raw.get("splits"), list):
-        return None
-    blobs = {row["source"]: f"{row['title']} {row['text']}" for row in packed}
+def accept_claims(raw, packed: list[dict]) -> list[dict]:
+    """1단계 구조화 추출 결과를 검증해 입력에 있는 언론사만 남긴다."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("claims"), list):
+        return []
+    valid_sources = {row["source"] for row in packed}
+    seen = set()
     kept = []
-    for item in raw["splits"]:
-        if not isinstance(item, dict) or not isinstance(item.get("sides"), list):
+    for item in raw["claims"]:
+        if not isinstance(item, dict):
             continue
-        sides = []
-        for side in item["sides"]:
-            if not isinstance(side, dict):
-                continue
-            source = side.get("source")
-            sentence = side.get("sentence")
-            if not isinstance(source, str) or not isinstance(sentence, str) or sentence not in blobs.get(source, ""):
-                sides = []
-                break
-            raw_word = side.get("raw") if isinstance(side.get("raw"), str) else ""
-            if raw_word and raw_word not in sentence:
-                raw_word = ""
-            sides.append({"source": source, "sentence": sentence, "raw": raw_word, "value": raw_word, "part": "body"})
-        sources = {side["source"] for side in sides}
-        if len(sources) < 2:
+        source = item.get("source")
+        if not isinstance(source, str) or source not in valid_sources or source in seen:
             continue
-        text = item.get("text") if isinstance(item.get("text"), str) else ""
-        text = text.strip()[:500]
-        if text and not _quoted_digits_ok(text, [side["sentence"] for side in sides]):
-            continue
-        topic = item.get("topic") if isinstance(item.get("topic"), str) else ""
-        kept.append({"topic": topic.strip()[:40] or "갈림", "unit": "", "text": text, "sides": sides, "model": "zai"})
-    if raw["splits"] and not kept:
-        return None
+        seen.add(source)
+        tone = item.get("tone") if item.get("tone") in VALID_TONES else "사실전달"
+        figures = [
+            _norm(str(val))[:40]
+            for val in (item.get("key_figures") or [])
+            if isinstance(val, (str, int, float)) and str(val).strip()
+        ][:3]
+        kept.append({
+            "source": source,
+            "headlineAngle": _norm(str(item.get("headline_angle") or ""))[:36],
+            "tone": tone,
+            "keyFigures": figures,
+            "mainClaim": _norm(str(item.get("main_claim") or ""))[:180],
+            "quotedActor": _norm(str(item.get("quoted_actor") or ""))[:32],
+        })
     return kept
 
 
-def ask_issue(issue: dict) -> dict:
-    """사용자가 요청할 때 이 이슈의 기사를 모델에 보낸다."""
+DROP_REASONS = ("quote", "raw", "sameRaw", "sources", "digits")
+
+
+def _check_split(item, blobs: dict[str, str]) -> tuple[dict | None, str]:
+    if not isinstance(item, dict) or not isinstance(item.get("sides"), list):
+        return None, "sources"
+    sides = []
+    for side in item["sides"]:
+        if not isinstance(side, dict):
+            continue
+        source = side.get("source")
+        sentence = _norm(side.get("sentence") or "") if isinstance(side.get("sentence"), str) else ""
+        if not isinstance(source, str) or not sentence or sentence not in blobs.get(source, ""):
+            return None, "quote"
+        raw_word = _norm(side.get("raw") or "") if isinstance(side.get("raw"), str) else ""
+        if not raw_word or raw_word not in sentence:
+            return None, "raw"
+        sides.append({"source": source, "sentence": sentence, "raw": raw_word, "value": raw_word, "part": "body"})
+    if len({side["source"] for side in sides}) < 2:
+        return None, "sources"
+    if len({side["raw"].replace(" ", "") for side in sides}) < 2:
+        return None, "sameRaw"
+    text = item.get("text") if isinstance(item.get("text"), str) else ""
+    text = text.strip()[:500]
+    if text and not _quoted_digits_ok(text, [side["sentence"] for side in sides]):
+        return None, "digits"
+    split_type = item.get("type") if item.get("type") in VALID_TYPES else ""
+    if not split_type:
+        has_digits = any(DIGITS.search(side["raw"]) for side in sides)
+        split_type = "number" if has_digits else "conclusion"
+    topic = item.get("topic") if isinstance(item.get("topic"), str) else ""
+    basis = item.get("basis") if isinstance(item.get("basis"), str) else ""
+    return {
+        "type": split_type,
+        "topic": topic.strip()[:40] or "갈림",
+        "unit": "",
+        "basis": _norm(basis)[:200],
+        "text": text,
+        "sides": sides,
+        "model": "zai",
+    }, ""
+
+
+def verify_splits(raw, packed: list[dict]) -> tuple[list[dict] | None, dict]:
+    """모델이 고른 갈림 중 인용·표현·숫자가 원문과 맞는 것만 남긴다. 갈림이 맞는지는 사람 검수로 따로 잰다."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("splits"), list):
+        return None, {"checked": 0, "passed": 0, "dropped": 0}
+    blobs = {row["source"]: _norm(f"{row['title']} {row['text']}") for row in packed}
+    total_raw = len(raw["splits"])
+    kept = []
+    reasons = dict.fromkeys(DROP_REASONS, 0)
+    for item in raw["splits"]:
+        split, reason = _check_split(item, blobs)
+        if split is None:
+            reasons[reason] += 1
+        else:
+            kept.append(split)
+    stats = {"checked": total_raw, "passed": len(kept), "dropped": max(0, total_raw - len(kept))}
+    if stats["dropped"]:
+        stats["reasons"] = {key: count for key, count in reasons.items() if count}
+    if total_raw and not kept:
+        return None, stats
+    return kept, stats
+
+
+def accept_splits(raw, packed: list[dict]) -> list[dict] | None:
+    kept, _ = verify_splits(raw, packed)
+    return kept
+
+
+CONTROL_SOURCES = ("대조군A", "대조군B")
+
+
+def control_pack(issue: dict) -> list[dict]:
+    """같은 기사 한 건을 두 매체 이름으로 복제한다. 여기서 나온 갈림은 모두 오탐이다."""
     packed = pack_issue(issue)
-    stamp = issue_stamp(issue)
+    if not packed or not packed[0]["text"]:
+        return []
+    row = packed[0]
+    return [row | {"source": name} for name in CONTROL_SOURCES]
+
+
+def ask_issue(issue: dict) -> dict:
+    """2단계 에이전트 파이프라인(구조화 추출 -> 3유형 교차 비교 -> 근거 검증)을 실행한다."""
+    return run_packed(pack_issue(issue), issue_stamp(issue))
+
+
+def run_packed(packed: list[dict], stamp: str) -> dict:
+    empty_ver = {"checked": 0, "passed": 0, "dropped": 0}
     if len(packed) < 2:
-        return {"stamp": stamp, "splits": [], "error": "비교할 언론사가 두 곳 미만입니다.", "model": ""}
+        return {
+            "stamp": stamp, "splits": [], "claims": [], "error": "비교할 언론사가 두 곳 미만입니다.",
+            "model": "", "latencyMs": 0, "verification": empty_ver,
+        }
     if not model_ready():
-        return {"stamp": stamp, "splits": [], "error": "Z.ai 키가 없습니다. galrim/.env에 ZAI_API_KEY와 ZAI_MODEL을 넣어 주세요.", "model": ""}
+        return {
+            "stamp": stamp, "splits": [], "claims": [],
+            "error": "Z.ai 키가 없습니다. galrim/.env에 ZAI_API_KEY와 ZAI_MODEL을 넣어 주세요.",
+            "model": "", "latencyMs": 0, "verification": empty_ver,
+        }
+
+    t0 = time.perf_counter()
+    claims: list[dict] = []
+    if EXTRACT.exists():
+        try:
+            raw_claims = call_model({"articles": packed}, EXTRACT.read_text(encoding="utf-8").strip(), max_tokens=2200)
+            claims = accept_claims(raw_claims, packed)
+        except Exception:
+            claims = []
+
+    prompt_file = SYNTHESIZE if SYNTHESIZE.exists() else FIND
+    payload = {"articles": packed}
+    if claims:
+        payload["extracted_claims"] = claims
     try:
-        raw = call_model({"articles": packed}, FIND.read_text(encoding="utf-8").strip())
+        raw = call_model(payload, prompt_file.read_text(encoding="utf-8").strip(), max_tokens=3000)
     except Exception as error:
-        return {"stamp": stamp, "splits": [], "error": f"모델을 부르지 못했습니다. ({type(error).__name__})", "model": "zai"}
-    splits = accept_splits(raw, packed)
+        return {
+            "stamp": stamp, "splits": [], "claims": claims,
+            "error": f"모델을 부르지 못했습니다. ({type(error).__name__})",
+            "model": "zai", "latencyMs": int((time.perf_counter() - t0) * 1000), "verification": empty_ver,
+        }
+
+    splits, ver = verify_splits(raw, packed)
+    latency_ms = int((time.perf_counter() - t0) * 1000)
     if splits is None:
-        return {"stamp": stamp, "splits": [], "error": "모델이 고른 문장을 원문에서 확인하지 못해 올리지 않았습니다.", "model": "zai"}
-    return {"stamp": stamp, "splits": splits, "error": "", "model": "zai"}
+        return {
+            "stamp": stamp, "splits": [], "claims": claims,
+            "error": "모델이 고른 갈림이 원문 인용 대조를 통과하지 못해 올리지 않았습니다.",
+            "model": "zai", "latencyMs": latency_ms, "verification": ver,
+        }
+    return {
+        "stamp": stamp, "splits": splits, "claims": claims,
+        "error": "", "model": "zai", "latencyMs": latency_ms, "verification": ver,
+    }
 
 
 def load_comparisons() -> dict:
+    stored = load_all_comparisons()
+    if stored:
+        return stored
     if not COMPARISONS.exists():
         return {}
     try:
@@ -229,8 +389,8 @@ def load_comparisons() -> dict:
 
 
 def save_comparison(issue_id: str, comparison: dict) -> None:
-    stored = load_comparisons()
-    stored[issue_id] = comparison
+    save_comparison_record(issue_id, comparison)
+    stored = load_all_comparisons()
     COMPARISONS.parent.mkdir(parents=True, exist_ok=True)
     COMPARISONS.write_text(json.dumps(stored, ensure_ascii=False, indent=2), encoding="utf-8")
 

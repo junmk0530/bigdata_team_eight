@@ -2,9 +2,10 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 from galrim.archive import merge
-from galrim.page import marked, render_issue
+from galrim.collect import FEEDS, LIMIT, prefer_category
+from galrim.page import marked, render_home, render_issue
 from galrim.pipeline import build
-from galrim.rank import ranking, score
+from galrim.rank import issue_category, ranking, rankings, score
 
 NOW = datetime(2026, 12, 2, 3, 0, tzinfo=timezone.utc)
 
@@ -70,6 +71,43 @@ class IssueTests(unittest.TestCase):
         self.assertIn("언론사별 보도", page)
         self.assertIn("시간순 타임라인", page)
         self.assertLess(page.index("<time>"), page.rindex("<time>"))
+
+
+class FieldTests(unittest.TestCase):
+    def test_section_feeds_cover_each_field_and_raise_the_cap(self):
+        fields = {category for _, category in FEEDS}
+        for name in ("정치", "경제", "사회", "국제", "IT과학", "문화", "스포츠"):
+            self.assertIn(name, fields)
+        self.assertGreaterEqual(len(FEEDS), 80)
+        self.assertGreaterEqual(LIMIT, 120)
+
+    def test_a_section_feed_replaces_the_general_label(self):
+        self.assertEqual(prefer_category("종합", "정치"), "정치")
+        self.assertEqual(prefer_category("정치", "종합"), "정치")
+
+    def test_issue_keeps_the_field_with_more_articles(self):
+        rows = [
+            article("1", "예산안 처리", "KBS", summary="국회 예산"),
+            article("2", "예산안 처리", "MBC", summary="국회 예산"),
+        ]
+        rows[0]["category"] = "정치"
+        rows[1]["category"] = "종합"
+        self.assertEqual(issue_category(rows), "정치")
+        issues = build(rows, [{"예산", "국회"}, {"예산", "국회"}])
+        self.assertEqual(issues[0]["category"], "정치")
+        grouped = rankings(issues)
+        self.assertEqual(grouped["정치"][0]["id"], issues[0]["id"])
+        page = render_home({
+            "issues": issues,
+            "ranking": [issues[0]["id"]],
+            "rankings": {"정치": [issues[0]["id"]]},
+            "weights": {"outlet": 3, "article": 1},
+            "categoryCounts": {"정치": 2},
+            "fetchedAt": NOW.isoformat(),
+            "windowCount": 2,
+        })
+        self.assertIn("<h3>정치</h3>", page)
+        self.assertIn("예산안 처리", page)
 
 
 class MarkTests(unittest.TestCase):

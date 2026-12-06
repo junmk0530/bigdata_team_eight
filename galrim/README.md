@@ -1,12 +1,22 @@
 # 갈림길
 
-지금 들어오는 기사를 7일간 쌓아, 같은 사건을 언론사마다 어떻게 썼는지 나란히 보여 준다. 숫자나 결론이 갈린 곳은 따로 강조한다. 어느 쪽이 사실인지는 정하지 않는다. 검색어로 기사 목록을 찾는 화면이 아니다.
+지금 들어오는 한국어 기사를 SQLite에 7일 창으로 쌓아, 하이브리드 군집화(MinHash/LSH + TF-IDF 코사인 + 평균연결 UPGMA)로 세부 사건을 묶고 언론사마다 다르게 보도한 지점을 대조한다. 어느 쪽이 사실인지는 정하지 않는다.
 
 ## 화면
 
-- 첫 화면: 요청해서 갈림을 찾은 이슈. 아직 없으면 순위에서 이슈를 고르라는 안내가 나온다.
-- 오른쪽 패널: 이번 주 이슈 순위 1~10위. 누르면 그 이슈 화면으로 간다.
-- 이슈 화면: 갈린 말 찾기 버튼, 언론사별 보도, 시간순 타임라인. 버튼을 누르면 Z.ai를 호출한다. 갈린 숫자와 결론 단어는 모델이 인용한 문장 안에서 표시한다.
+- **이슈 데스크** (`/`): 분야 필터(정치·경제·사회·국제·IT과학·문화·스포츠·종합), 1면 대표 갈림 이슈, 분석 완료 이슈 목록, 오른쪽 분야별 보도량 순위.
+- **이슈 비교 데스크** (`/issue/<id>`): Z.ai 2단계 비교(1단계 언론사별 구조화 프레임 추출 + 2단계 수치·결론·프레이밍 3유형 교차 비교 + 인용 원문 대조), 언론사별 보도, 시간순 타임라인.
+- **분석 리포트** (`/analytics`, `/api/summary`): 베이스라인·하이브리드 군집 비교표, 분야별 수집·이슈 현황, 인용 일치율과 제외 사유, 언론사 쌍 갈림 히트맵, 인용 기사 간 게시 시차, 사람 검수 평가(갈림 정밀도·군집 정밀도/재현율·음성 대조군).
+- **사람 검수** (`/review`, `/review/pairs`): 팀원이 이름을 넣고 갈림과 기사 쌍을 서로 보지 않은 채 판정한다. 판정은 `split_labels`, `pair_labels`에 저장된다.
+
+## 평가 방법
+
+- **인용 대조**는 인용 문장과 갈린 표현이 해당 언론사 원문에 그대로 있는지만 본다. 갈림이 맞는지는 확인하지 못하므로 정확도로 쓰지 않는다.
+- **갈림 정밀도**: 갈림마다 검수자 과반 라벨(실제 갈림 / 기준 차이 / 표현만 다름 / 근거 부족)을 정하고, 유형별로 실제 갈림 비율을 낸다. 검수자 간 일치도는 Fleiss κ.
+- **군집 정확도**: 기사 쌍을 네 층(두 방법 모두 같은 군집 / 베이스라인만 / 하이브리드만 / LSH 후보지만 둘 다 분리)에서 같은 수씩 뽑아 "같은 사건인가"를 판정하고, 층 크기로 역확률 가중해 정밀도·재현율을 추정한다. 재현율은 LSH 후보 안에서의 값이다.
+- **임계값**: `tune`이 판정된 쌍으로 하이브리드 코사인·병합 임계값 격자를 채점한다.
+- **음성 대조군**: 같은 기사 한 건을 두 매체 이름으로 복제해 넣는다. 여기서 나온 갈림은 모두 오탐이다. 동일 문서라 쉬운 대조군이다.
+- TF-IDF 코사인 응집도는 하이브리드가 결합에 쓰는 지표와 같아 비교 근거로 쓰지 않는다.
 
 ## 순위 점수
 
@@ -18,23 +28,35 @@ RSS에는 조회수가 없어서 보도량으로 센다.
 - 같은 언론사의 여러 기사는 언론사 수에 한 번만 들어간다. 출처를 알 수 없는 기사는 언론사로 세지 않는다.
 - 가중치는 `galrim/rank.py`의 `OUTLET_WEIGHT`, `ARTICLE_WEIGHT`다.
 
-## 설계
+## 아키텍처
 
-1. 구글 뉴스와 언론사 RSS에서 제목과 앞부분을 모은다. 언론사는 연합뉴스, 경향신문, 한겨레, 동아일보, 조선일보, SBS, JTBC, 뉴시스, 매일경제, 한국경제, 세계일보, 오마이뉴스, 머니투데이, 서울경제, 아시아경제다. 구글 뉴스의 요약 칸은 관련 기사 목록이라 버린다. 앞부분 머리의 `(서울=연합뉴스) 기자 =`는 지운다. `[○○소식]`, `[게시판]`, `[이 시각 헤드라인]` 같은 단신 모음은 받지 않는다.
-2. 받은 기사는 `data/archive.json`에 7일간 쌓는다. 같은 제목이라도 언론사가 다르면 따로 남긴다. 이슈에 들어갈 기사는 원문 페이지에서 본문을 받아 둔다. 구글 뉴스 링크는 원문 주소로 푼 뒤 본문을 받는다. 한 번 실패한 기사는 다시 받지 않고, 구글이 요청을 막으면 그 기사는 다음 수집에 다시 시도한다.
-3. 명사 집합에 MinHash와 LSH를 적용하고 Jaccard 0.22로 다시 걸러 같은 사건으로 묶는다. 묶음은 제목과 앞부분(없으면 본문 첫머리)으로 만든다. 두 곳 이상이 보도한 묶음이 이슈가 된다.
-4. 갈림은 수집할 때 정하지 않는다. 이슈 화면의 `갈린 말 찾기`를 누르면 그 이슈의 기사(언론사마다 본문이 긴 것 하나, 최대 8곳)를 Z.ai에 보낸다. 모델이 같은 대상의 숫자나 결론이 다른 문장을 고르고, 그 문장과 숫자가 원문에 있을 때만 화면에 올린다. 어느 쪽이 사실인지는 정하지 않는다. 결과는 `data/comparisons.json`에 남고, `다시 찾기`로 같은 이슈를 다시 보낼 수 있다. `galrim/.env`의 `ZAI_API_KEY`와 `ZAI_MODEL`이 없으면 버튼을 눌러도 호출하지 않는다. `.env`는 저장소에 올리지 않는다.
-
-미리 넣어 둔 옛날 기사 파일은 서비스 데이터가 아니다. 묶음, 순위, 갈림 규칙은 테스트로 확인한다.
+1. **수집 (`galrim/collect.py`, `galrim/body.py`)**: 15개 언론사 분야 RSS + 구글 뉴스 9개 토픽 피드(피드당 최대 120건). 본문은 JSON-LD, Arc, 주 문단 영역, 메타 순으로 최대 2,500자 추출.
+2. **저장소 (`galrim/store.py`)**: SQLite(`data/galrim.db`)에 기사 이력(`articles`), AI 비교 결과(`comparisons`), 군집 벤치마크 실행 기록(`cluster_runs`), 검수 라벨(`split_labels`, `pair_samples`, `pair_labels`), 음성 대조군 기록(`control_runs`)을 영속 보관.
+3. **하이브리드 군집화 (`galrim/cluster.py`, `galrim/benchmark.py`)**: MinHash 128(64밴드 × 2행) LSH로 전체 쌍 비교를 98% 이상 줄인 뒤, TF-IDF 코사인 유사도(0.26)로 재검증하고 큰 연결 성분은 평균 연결(UPGMA 0.24)로 분할해 단일 연결(Union-Find)의 연쇄 병합을 억제한다.
+4. **AI 다단계 비교 (`galrim/compose.py`, `prompts/extract.txt`, `prompts/synthesize.txt`)**:
+   - 1단계: 언론사별 최장 본문 최대 8곳에서 강조 각도·논조·핵심 수치·주요 인용 주체를 구조화 추출.
+   - 2단계: `수치 불일치(number)`, `결론 대립(conclusion)`, `프레이밍 차이(framing)` 3유형으로 교차 비교.
+   - 3단계: 인용 문장과 갈린 표현(`raw`)이 해당 언론사 원문에 있는지, 양쪽 표현이 실제로 다른지, 설명의 숫자가 인용에 있는지 대조하고 제외 사유별 건수를 기록. 모델은 갈림마다 같은 기준이라고 보는 근거(`basis`)를 함께 낸다.
+   - `galrim/.env`의 `ZAI_API_KEY`, `ZAI_MODEL`을 사용하며 `.env`는 저장소에 올리지 않는다.
 
 ## 실행
 
-Python 3.11과 kiwipiepy가 필요하다. 같은 수업 폴더의 `issue-jongmok\.venv`를 써도 된다.
+Python 3.11, `kiwipiepy`, `numpy`가 필요하다.
 
 ```powershell
-..\issue-jongmok\.venv\Scripts\python.exe -m unittest tests.test_body tests.test_compare tests.test_diverge tests.test_issues
+..\issue-jongmok\.venv\Scripts\python.exe -m unittest discover -s tests
 ..\issue-jongmok\.venv\Scripts\python.exe -m galrim refresh
+..\issue-jongmok\.venv\Scripts\python.exe -m galrim rebuild
+..\issue-jongmok\.venv\Scripts\python.exe -m galrim analyze 16
+..\issue-jongmok\.venv\Scripts\python.exe -m galrim control 10
+..\issue-jongmok\.venv\Scripts\python.exe -m galrim sample-pairs 200
+..\issue-jongmok\.venv\Scripts\python.exe -m galrim tune
+..\issue-jongmok\.venv\Scripts\python.exe -m galrim evaluate
 ..\issue-jongmok\.venv\Scripts\python.exe -m galrim serve
 ```
 
-화면은 http://127.0.0.1:8775 이다. 서버가 켜져 있으면 30분마다 기사를 받는다. 간격은 `serve 8775 15`처럼 바꾸고, `0`이면 끈다. `지금 기사 다시 받기`는 바로 한 번 받는다.
+- 사람 검수: http://127.0.0.1:8775/review
+
+- 이슈 데스크: http://127.0.0.1:8775
+- 분석 리포트: http://127.0.0.1:8775/analytics
+- JSON 요약: http://127.0.0.1:8775/api/summary

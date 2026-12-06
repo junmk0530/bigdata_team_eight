@@ -1,17 +1,33 @@
+import json
 import threading
 import time
+import urllib.parse
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .page import render_home, render_issue, render_message
+from .analytics import summarize
+from .evaluate import PAIR_LABELS, SPLIT_LABELS, review_queue
+from .page import render_analytics, render_home, render_issue, render_message, render_review, render_review_pairs
 from .pipeline import ask, find, load, refresh
+from .store import (
+    load_articles_by_ids,
+    load_pair_labels,
+    load_pair_samples,
+    load_split_labels,
+    save_pair_label,
+    save_split_label,
+)
+
+
+def _who(params: dict) -> str:
+    return " ".join((params.get("who") or [""])[0].split())[:20]
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, body: str, status: int = 200) -> None:
+    def _send(self, body: str, status: int = 200, content_type: str = "text/html; charset=utf-8") -> None:
         data = body.encode("utf-8")
         self.send_response(status)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -23,10 +39,29 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self) -> None:
-        path = self.path.split("?", 1)[0]
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+        params = urllib.parse.parse_qs(parsed.query)
         result = load()
         if path == "/":
-            self._send(render_home(result))
+            field = (params.get("field") or [""])[0]
+            self._send(render_home(result, field=field))
+            return
+        if path == "/analytics":
+            self._send(render_analytics(result))
+            return
+        if path == "/api/summary":
+            self._send(json.dumps(summarize(result), ensure_ascii=False, indent=2), content_type="application/json; charset=utf-8")
+            return
+        if path == "/review":
+            who = _who(params)
+            self._send(render_review(result, who, review_queue(result), load_split_labels()))
+            return
+        if path == "/review/pairs":
+            who = _who(params)
+            samples = load_pair_samples()
+            ids = sorted({row["leftId"] for row in samples} | {row["rightId"] for row in samples})
+            self._send(render_review_pairs(result, who, samples, load_articles_by_ids(ids), load_pair_labels()))
             return
         if path.startswith("/item/"):
             self._redirect("/issue/" + path.removeprefix("/item/"), 301)
@@ -40,8 +75,30 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._send(render_message("페이지가 없습니다", "목록으로 돌아가 주세요.", result), 404)
 
+    def _form(self) -> dict[str, str]:
+        length = min(int(self.headers.get("Content-Length") or 0), 20000)
+        data = urllib.parse.parse_qs(self.rfile.read(length).decode("utf-8")) if length else {}
+        return {key: values[0].strip() for key, values in data.items() if values}
+
     def do_POST(self) -> None:
         path = self.path.split("?", 1)[0]
+        if path in ("/review/split", "/review/pair"):
+            form = self._form()
+            who = _who({"who": [form.get("who", "")]})
+            key = form.get("key", "")
+            label = form.get("label", "")
+            now = datetime.now(timezone.utc).isoformat()
+            back = "/review" if path == "/review/split" else "/review/pairs"
+            valid = SPLIT_LABELS if path == "/review/split" else PAIR_LABELS
+            if not who or not key or label not in valid:
+                self._send(render_message("판정을 저장하지 못했습니다", "검수자 이름과 판정을 모두 골라 주세요.", load()), 400)
+                return
+            if path == "/review/split":
+                save_split_label(key, who, form.get("issue", ""), form.get("type", ""), label, form.get("note", "")[:200], now)
+            else:
+                save_pair_label(key, who, label, now)
+            self._redirect(f"{back}?who={urllib.parse.quote(who)}")
+            return
         if path == "/refresh":
             try:
                 refresh()

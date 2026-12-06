@@ -8,8 +8,11 @@ LIVE = DATA / "live.json"
 ARCHIVE = DATA / "archive.json"
 COMPOSED = DATA / "composed.json"
 COMPARISONS = DATA / "comparisons.json"
+DB = DATA / "galrim.db"
 PROMPT = ROOT / "prompts" / "compare.txt"
 FIND = ROOT / "prompts" / "find.txt"
+EXTRACT = ROOT / "prompts" / "extract.txt"
+SYNTHESIZE = ROOT / "prompts" / "synthesize.txt"
 ENV = ROOT / ".env"
 
 

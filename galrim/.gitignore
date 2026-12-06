@@ -7,3 +7,6 @@ data/live.json
 data/archive.json
 data/composed.json
 data/comparisons.json
+data/galrim.db
+data/galrim.db-shm
+data/galrim.db-wal
