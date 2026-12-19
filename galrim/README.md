@@ -37,7 +37,36 @@ RSS에는 조회수가 없어서 보도량으로 센다.
    - 1단계: 언론사별 최장 본문 최대 8곳에서 강조 각도·논조·핵심 수치·주요 인용 주체를 구조화 추출.
    - 2단계: `수치 불일치(number)`, `결론 대립(conclusion)`, `프레이밍 차이(framing)` 3유형으로 교차 비교.
    - 3단계: 인용 문장과 갈린 표현(`raw`)이 해당 언론사 원문에 있는지, 양쪽 표현이 실제로 다른지, 설명의 숫자가 인용에 있는지 대조하고 제외 사유별 건수를 기록. 모델은 갈림마다 같은 기준이라고 보는 근거(`basis`)를 함께 낸다.
-   - `galrim/.env`의 `ZAI_API_KEY`, `ZAI_MODEL`을 사용하며 `.env`는 저장소에 올리지 않는다.
+   - 모델 공급자는 `galrim/.env`의 `LLM_PROVIDER`로 고르고 각자 자기 키를 넣는다. `.env`는 저장소에 올리지 않는다.
+
+## 모델 키 설정
+
+`.env.example`을 `.env`로 복사한 뒤 쓰는 공급자 하나만 채운다.
+
+| `LLM_PROVIDER` | 필요한 값 | 비고 |
+|---|---|---|
+| `cursor` | `CURSOR_API_KEY`, `CURSOR_MODEL`(기본 `composer-2.5`) | Cursor 대시보드 Integrations에서 키 발급. `cursor-sdk` 필요 |
+| `zai` | `ZAI_API_KEY`, `ZAI_MODEL` | `LLM_PROVIDER`가 없고 Z.ai 키만 있으면 자동으로 Z.ai |
+| `openai` | `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` | OpenAI 호환 API면 무엇이든 (Gemini, Groq, Ollama 등) |
+
+Cursor는 도구를 모두 끈 채 빈 폴더(`data/llm_sandbox`)에서 실행해, 모델이 프로젝트 파일이나 `.env`를 읽지 못한다. 설정 뒤 `python -m galrim health`로 연결을 확인한다.
+
+- Windows에서는 Python `cursor-sdk`가 실행되지 않아(`os.get_blocking`) 같은 SDK의 Node 판을 `cursor_bridge.mjs`로 부른다. Node.js를 설치하고 `galrim` 폴더에서 `npm install`을 한 번 실행한다.
+- 이 Cursor 계정은 시스템 프롬프트 교체가 막혀 있어, 지시문을 메시지 앞에 붙여 보낸다.
+- 터미널에서 먼저 지정한 값이 `.env`보다 우선한다. 명령 한 번만 다른 모델로 돌릴 때는 `$env:LLM_PROVIDER="cursor"`처럼 지정한다.
+- Gemini 무료 키는 `LLM_PROVIDER=openai`, `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/`, `LLM_MODEL`(예: `gemini-3.5-flash-lite`)로 쓴다. 분당 한도(429)에 걸리면 안내된 시간만큼 쉬었다 다시 부른다.
+
+## 사람 검수
+
+라벨 정의와 판정 순서는 [docs/labeling-guide.md](docs/labeling-guide.md)에 있다. 팀원 모두가 같은 기준으로 독립 판정한다.
+
+## 모델 비교와 대조군
+
+- `analyze 40 --run 이름`: 결과를 화면용 저장분과 따로 실행 기록에 저장한다. 모델마다 이름을 달리해 같은 이슈를 돌린다.
+- `runs`: 실행 기록끼리 갈림 발견율, 검증 통과율, 지연 시간과 "같은 입력"에서의 일치율·Cohen kappa를 비교한다. 입력(이슈의 `stamp`)이 같은 이슈만 비교한다.
+- `use-run 이름`: 고른 실행 기록을 서비스 화면에 올린다. `snapshot 이름 모델앞부분`은 이미 화면용으로 저장된 결과를 실행 기록으로 복사한다.
+- `control N`: 음성 대조군. 같은 기사를 두 매체로 복제해 넣으므로 갈림이 나오면 모두 오탐이다.
+- `plant N`: 양성 대조군. 기사 한 건에서 연도·날짜·시각을 뺀 첫 숫자(10 이상)를 1.5배로 바꾼 복사본을 만들어, 모델이 그 차이를 찾는지 잰다. 정답이 만들 때 정해지므로 사람 라벨이 필요 없다. 양쪽 인용이 원래 숫자와 바뀐 숫자를 정확히 짚으면 `strict`, 다른 갈림만 내면 `loose`, 검증에서 탈락하면 `dropped`로 센다. 호출 한 번의 결과이므로 모델 출력의 편차가 있다.
 
 ## 실행
 
@@ -49,6 +78,9 @@ Python 3.11, `kiwipiepy`, `numpy`가 필요하다.
 ..\issue-jongmok\.venv\Scripts\python.exe -m galrim rebuild
 ..\issue-jongmok\.venv\Scripts\python.exe -m galrim analyze 16
 ..\issue-jongmok\.venv\Scripts\python.exe -m galrim control 10
+..\issue-jongmok\.venv\Scripts\python.exe -m galrim plant 10
+..\issue-jongmok\.venv\Scripts\python.exe -m galrim analyze 40 --run gemini-3.5-flash-lite
+..\issue-jongmok\.venv\Scripts\python.exe -m galrim runs
 ..\issue-jongmok\.venv\Scripts\python.exe -m galrim sample-pairs 200
 ..\issue-jongmok\.venv\Scripts\python.exe -m galrim tune
 ..\issue-jongmok\.venv\Scripts\python.exe -m galrim evaluate

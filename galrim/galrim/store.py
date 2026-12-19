@@ -79,6 +79,27 @@ CREATE TABLE IF NOT EXISTS pair_labels (
     PRIMARY KEY (pair_key, annotator)
 );
 
+CREATE TABLE IF NOT EXISTS comparison_runs (
+    run_tag TEXT NOT NULL,
+    issue_id TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    saved_at TEXT NOT NULL,
+    PRIMARY KEY (run_tag, issue_id)
+);
+
+CREATE TABLE IF NOT EXISTS plant_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ran_at TEXT NOT NULL,
+    issue_id TEXT NOT NULL,
+    model TEXT NOT NULL DEFAULT '',
+    original TEXT NOT NULL,
+    altered TEXT NOT NULL,
+    status TEXT NOT NULL,
+    checked_count INTEGER NOT NULL DEFAULT 0,
+    passed_count INTEGER NOT NULL DEFAULT 0,
+    error TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS control_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ran_at TEXT NOT NULL,
@@ -101,6 +122,9 @@ def connect(db_path: Path | None = None) -> sqlite3.Connection:
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(comparisons)")}
     if "reasons_json" not in columns:
         conn.execute("ALTER TABLE comparisons ADD COLUMN reasons_json TEXT NOT NULL DEFAULT '{}'")
+    plant_columns = {row["name"] for row in conn.execute("PRAGMA table_info(plant_runs)")}
+    if "prompt_id" not in plant_columns:
+        conn.execute("ALTER TABLE plant_runs ADD COLUMN prompt_id TEXT NOT NULL DEFAULT ''")
     return conn
 
 
@@ -328,6 +352,34 @@ def save_comparison_record(issue_id: str, comparison: dict, db_path: Path | None
         conn.commit()
 
 
+def save_run_record(tag: str, issue_id: str, comparison: dict, saved_at: str, db_path: Path | None = None) -> None:
+    """모델 비교용 실행 결과. 화면에 쓰는 comparisons와 따로 둬서 서로 덮어쓰지 않는다."""
+    with closing(connect(db_path)) as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO comparison_runs (run_tag, issue_id, payload_json, saved_at) VALUES (?, ?, ?, ?)",
+            (tag, issue_id, json.dumps(comparison, ensure_ascii=False), saved_at),
+        )
+        conn.commit()
+
+
+def load_run(tag: str, db_path: Path | None = None) -> dict[str, dict]:
+    with closing(connect(db_path)) as conn:
+        rows = conn.execute("SELECT issue_id, payload_json FROM comparison_runs WHERE run_tag = ?", (tag,)).fetchall()
+    found = {}
+    for row in rows:
+        try:
+            found[row["issue_id"]] = json.loads(row["payload_json"])
+        except ValueError:
+            continue
+    return found
+
+
+def list_runs(db_path: Path | None = None) -> dict[str, int]:
+    with closing(connect(db_path)) as conn:
+        rows = conn.execute("SELECT run_tag, COUNT(*) AS n FROM comparison_runs GROUP BY run_tag ORDER BY run_tag").fetchall()
+    return {row["run_tag"]: row["n"] for row in rows}
+
+
 def save_cluster_run(ran_at: str, window_count: int, baseline: dict, hybrid: dict, db_path: Path | None = None) -> None:
     with closing(connect(db_path)) as conn:
         conn.execute(
@@ -455,6 +507,44 @@ def save_control_run(at: str, issue_id: str, result: dict, db_path: Path | None 
             ),
         )
         conn.commit()
+
+
+def save_plant_run(
+    at: str, issue_id: str, model: str, info: dict, status: str, result: dict,
+    db_path: Path | None = None, prompt_id: str = "",
+) -> None:
+    ver = result.get("verification") or {}
+    with closing(connect(db_path)) as conn:
+        conn.execute(
+            "INSERT INTO plant_runs (ran_at, issue_id, model, original, altered, status, checked_count, passed_count, error, prompt_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                at, issue_id, model, info["original"], info["altered"], status,
+                int(ver.get("checked") or 0), int(ver.get("passed") or 0), (result.get("error") or "")[:240], prompt_id,
+            ),
+        )
+        conn.commit()
+
+
+def label_old_plant_runs(prompt_id: str, db_path: Path | None = None) -> int:
+    """프롬프트 식별자가 없던 예전 기록에 그 시점의 프롬프트 식별자를 붙인다."""
+    with closing(connect(db_path)) as conn:
+        done = conn.execute("UPDATE plant_runs SET prompt_id = ? WHERE prompt_id = ''", (prompt_id,)).rowcount
+        conn.commit()
+    return done
+
+
+def load_plant_runs(db_path: Path | None = None) -> list[dict]:
+    with closing(connect(db_path)) as conn:
+        rows = conn.execute("SELECT * FROM plant_runs ORDER BY id").fetchall()
+    return [
+        {
+            "at": row["ran_at"], "issueId": row["issue_id"], "model": row["model"], "original": row["original"],
+            "altered": row["altered"], "status": row["status"], "checked": row["checked_count"], "passed": row["passed_count"],
+            "promptId": row["prompt_id"],
+        }
+        for row in rows
+    ]
 
 
 def load_control_runs(db_path: Path | None = None) -> list[dict]:

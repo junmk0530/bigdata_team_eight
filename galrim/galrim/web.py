@@ -5,6 +5,7 @@ import urllib.parse
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from . import health
 from .analytics import summarize
 from .evaluate import PAIR_LABELS, SPLIT_LABELS, review_queue
 from .page import render_analytics, render_home, render_issue, render_message, render_review, render_review_pairs
@@ -117,7 +118,20 @@ class Handler(BaseHTTPRequestHandler):
             if comparison is None:
                 self._send(render_message("이슈가 없습니다", "7일이 지나 빠졌거나 묶음이 바뀌었습니다. 순위에서 다시 골라 주세요.", load()), 404)
                 return
+            health.note(comparison)
+            if comparison.get("kept"):
+                self._send(render_message(
+                    "새로 비교하지 못했습니다",
+                    f"{health.status()['message']} 이전에 저장된 분석은 그대로 남겨 두었습니다.",
+                    load(),
+                    back="/issue/" + issue_id,
+                ), 503)
+                return
             self._redirect("/issue/" + issue_id)
+            return
+        if path == "/health":
+            health.refresh()
+            self._redirect("/analytics")
             return
         self._send(render_message("페이지가 없습니다", "목록으로 돌아가 주세요.", load()), 404)
 
@@ -147,6 +161,7 @@ def _collect_every(minutes: int) -> None:
 
 
 def serve(port: int = 8775, every: int = 30) -> None:
+    health.refresh_async()
     if every > 0:
         threading.Thread(target=_collect_every, args=(every,), daemon=True).start()
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)

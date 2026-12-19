@@ -6,8 +6,8 @@ from collections import Counter
 from itertools import combinations
 
 from .cluster import _idf_table, _lsh_candidates, _tfidf_vectors, cluster_baseline, cluster_hybrid, cosine_sparse
-from .compose import issue_stamp, load_comparisons
-from .store import load_control_runs, load_pair_labels, load_pair_samples, load_split_labels
+from .compose import load_comparisons, resolve_comparison
+from .store import load_control_runs, load_plant_runs, load_pair_labels, load_pair_samples, load_split_labels
 
 SPLIT_LABELS = {
     "real": "실제 갈림",
@@ -41,8 +41,8 @@ def review_queue(result: dict | None) -> list[dict]:
     comparisons = load_comparisons()
     queue = []
     for issue in (result or {}).get("issues") or []:
-        saved = comparisons.get(issue["id"])
-        if not isinstance(saved, dict) or saved.get("stamp") != issue_stamp(issue):
+        saved = resolve_comparison(comparisons.get(issue["id"]), issue)
+        if saved is None:
             continue
         for split in saved.get("splits") or []:
             queue.append({"key": split_key(issue["id"], split), "issue": issue, "split": split})
@@ -257,5 +257,11 @@ def control_report(runs: list[dict] | None = None) -> dict:
     }
 
 
+def plant_report() -> dict:
+    from . import plant
+
+    return plant.report(load_plant_runs())
+
+
 def evaluation() -> dict:
-    return {"splits": split_report(), "pairs": pair_report(), "control": control_report()}
+    return {"splits": split_report(), "pairs": pair_report(), "control": control_report(), "plant": plant_report()}

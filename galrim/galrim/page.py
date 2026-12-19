@@ -5,6 +5,7 @@ import re
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 
+from . import health, llm
 from .analytics import TYPE_LABELS, summarize
 from .compose import compared_issue_ids, comparison_for
 from .evaluate import PAIR_LABELS, SPLIT_LABELS
@@ -517,6 +518,17 @@ def _split_type_tag(div: dict) -> str:
     return f"<span class='tag {cls}'>{_esc(label)}</span>"
 
 
+def _health_banner() -> str:
+    state = health.status()
+    if state["ok"] is not False:
+        return ""
+    return (
+        f"<div class='empty-box'><b>AI 모델 연결 불가</b> · {_esc(state['message'])} "
+        "<form method='post' action='/health' style='display:inline'>"
+        "<button type='submit' class='ghost'>다시 확인</button></form></div>"
+    )
+
+
 def _basis_line(div: dict) -> str:
     basis = div.get("basis") or ""
     return f"<p class='meta'>비교 기준(모델 설명): {_esc(basis)}</p>" if basis else ""
@@ -752,7 +764,7 @@ def render_home(result: dict | None, field: str = "") -> str:
                     "</li>"
                 )
             fallback_html = (
-                "<p class='deck'>아직 이 분야에서 갈림이 확인된 이슈가 없습니다. 아래 주요 이슈를 열어 Z.ai 비교를 실행하거나 분석 리포트를 확인하세요.</p>"
+                "<p class='deck'>아직 이 분야에서 갈림이 확인된 이슈가 없습니다. 아래 주요 이슈를 열어 AI 비교를 실행하거나 분석 리포트를 확인하세요.</p>"
                 f"<ul class='story-list'>{''.join(rows)}</ul>"
             )
         else:
@@ -822,9 +834,17 @@ def render_issue(result: dict, issue: dict) -> str:
         ms = saved.get("latencyMs") or 0
         sec_txt = f" · {ms / 1000:.1f}초" if ms else ""
         ver_txt = f"인용 원문 일치 {ver.get('passed', len(splits))}/{ver.get('checked', len(splits))}건"
-        meta_bar = f"<span class='meta'>Z.ai 2단계 비교 완료 ({_esc(_when(saved.get('at')))} · {ver_txt}{sec_txt})</span>"
+        stale_txt = " · 이전 기사 묶음으로 분석했고, 인용 문장은 지금 기사에서도 확인됩니다" if saved.get("stale") else ""
+        model_txt = {"zai": "Z.ai"}.get(saved.get("model") or "", saved.get("model") or "AI")
+        meta_bar = (
+            f"<span class='meta'>2단계 비교 완료 ({_esc(model_txt)} · {_esc(_when(saved.get('at')))} · "
+            f"{ver_txt}{sec_txt}{stale_txt})</span>"
+        )
     else:
-        meta_bar = "<span class='meta'>언론사별 최장 본문 최대 8곳을 Z.ai로 구조화 추출·교차 비교하고, 인용 문장이 원문에 있는지 대조합니다.</span>"
+        meta_bar = (
+            f"<span class='meta'>언론사별 최장 본문 최대 8곳을 {_esc(llm.label())}로 구조화 추출·교차 비교하고, "
+            "인용 문장이 원문에 있는지 대조합니다.</span>"
+        )
 
     action_bar = (
         "<div class='action-bar'>"
@@ -851,11 +871,11 @@ def render_issue(result: dict, issue: dict) -> str:
     if saved and saved.get("error"):
         blocks.append(f"<div class='empty-box'>{_esc(saved['error'])}</div>")
     elif saved and not splits:
-        blocks.append("<div class='empty-box'>Z.ai가 이 이슈에서 같은 기준으로 비교되는 수치·결론·프레이밍 차이를 찾지 못했습니다.</div>")
+        blocks.append("<div class='empty-box'>모델이 이 이슈에서 같은 기준으로 비교되는 수치·결론·프레이밍 차이를 찾지 못했습니다.</div>")
     elif not saved:
-        blocks.append("<div class='empty-box'>아직 비교를 실행하지 않았습니다. 위 버튼으로 Z.ai 2단계 비교를 실행하거나 아래 언론사별 원문을 직접 확인하세요.</div>")
+        blocks.append("<div class='empty-box'>아직 비교를 실행하지 않았습니다. 위 버튼으로 AI 2단계 비교를 실행하거나 아래 언론사별 원문을 직접 확인하세요.</div>")
 
-    split_section = "<h2>갈린 부분</h2>" + action_bar + "".join(blocks) + _claims_table(claims)
+    split_section = "<h2>갈린 부분</h2>" + _health_banner() + action_bar + "".join(blocks) + _claims_table(claims)
     quoted = _quoted(issue, splits)
 
     by_outlet: dict[str, list[dict]] = {}
@@ -1067,7 +1087,7 @@ def render_analytics(result: dict | None) -> str:
         "</tbody></table>"
     )
     ai_sec = (
-        "<h2>3. Z.ai 다단계 비교와 인용 대조</h2>"
+        f"<h2>3. AI 다단계 비교와 인용 대조 ({_esc(llm.label())})</h2>"
         "<p class='deck'>1단계에서 언론사별 핵심 주장·수치·논조를 구조화 추출하고, 2단계에서 3가지 유형(수치 불일치, 결론 대립, 프레이밍 차이)으로 교차 비교합니다. "
         "마지막으로 인용 문장과 갈린 표현이 원문에 그대로 있는지 대조합니다. 이 대조는 인용이 실재하는지만 확인할 뿐, 갈림이 맞는지는 확인하지 못합니다.</p>"
         f"<div class='two-col'><div>{ai_table}</div>"
@@ -1099,9 +1119,9 @@ def render_analytics(result: dict | None) -> str:
     body = (
         "<p class='kicker'>수집 · 군집 · 비교 · 검수</p>"
         "<h1>갈림길 분석 리포트</h1>"
-        "<p class='deck'>최근 7일 한국어 뉴스에 대한 군집화 비교, Z.ai 비교 결과, 그리고 팀원 검수로 잰 정밀도입니다. "
+        "<p class='deck'>최근 7일 한국어 뉴스에 대한 군집화 비교, AI 비교 결과, 그리고 팀원 검수로 잰 정밀도입니다. "
         "<a href='/api/summary' style='text-decoration:underline'>JSON 요약 보기</a></p>"
-        + kpis + bench_sec + field_sec + ai_sec + outlet_sec + _evaluation_section(ev)
+        + _health_banner() + kpis + bench_sec + field_sec + ai_sec + outlet_sec + _evaluation_section(ev)
     )
     return _shell("분석 리포트 · 갈림길", body, result, nav="analytics", show_fields=False)
 
@@ -1278,6 +1298,10 @@ def render_review_pairs(
     return _shell("기사 쌍 검수 · 갈림길", head + progress + "".join(blocks) + empty, result, nav="review", show_fields=False)
 
 
-def render_message(title: str, message: str, result: dict | None = None) -> str:
-    body = f"<p class='kicker'>안내</p><h1>{_esc(title)}</h1><p class='deck'>{_esc(message)}</p><p><a class='btn' href='/'>이슈 데스크로 이동</a></p>"
+def render_message(title: str, message: str, result: dict | None = None, back: str = "") -> str:
+    target = f"<a class='btn' href='{_esc(back)}'>이전 화면으로</a> " if back else ""
+    body = (
+        f"<p class='kicker'>안내</p><h1>{_esc(title)}</h1><p class='deck'>{_esc(message)}</p>"
+        f"<p>{target}<a class='btn ghost' href='/'>이슈 데스크로 이동</a></p>"
+    )
     return _shell(title, body, result, show_fields=False)

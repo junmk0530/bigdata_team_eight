@@ -1,8 +1,10 @@
 .venv/
+node_modules/
 __pycache__/
 *.pyc
 .env
 data/cache/
+data/llm_sandbox/
 data/live.json
 data/archive.json
 data/composed.json

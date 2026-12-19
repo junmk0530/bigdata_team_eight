@@ -141,7 +141,7 @@ class UpgradeTests(unittest.TestCase):
 
         html = render_analytics({"issues": [], "windowCount": 0, "bodyCount": 0, "categoryCounts": {}})
         self.assertIn("갈림길 분석 리포트", html)
-        self.assertIn("Z.ai 다단계 비교", html)
+        self.assertIn("AI 다단계 비교", html)
         self.assertIsInstance(summarize({}), dict)
 
 

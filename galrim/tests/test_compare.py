@@ -33,7 +33,7 @@ class CompareTests(unittest.TestCase):
         }]}
         found = accept_splits(raw, packed())
         self.assertEqual(len(found), 1)
-        self.assertEqual(found[0]["model"], "zai")
+        self.assertEqual(found[0]["model"], "llm")
 
     def test_a_number_missing_from_the_quotes_drops_the_split(self):
         raw = {"splits": [{

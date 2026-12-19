@@ -4,7 +4,7 @@ from collections import Counter
 from itertools import combinations
 
 from .archive import moment
-from .compose import issue_stamp, load_comparisons
+from .compose import load_comparisons, resolve_comparison
 from .evaluate import evaluation
 from .rank import FIELD_ORDER
 from .store import db_summary, latest_cluster_run
@@ -50,8 +50,8 @@ def summarize(result: dict | None) -> dict:
     # Valid comparisons matching current issues
     active_comps: list[tuple[dict, dict]] = []
     for issue in issues:
-        saved = comparisons.get(issue["id"])
-        if isinstance(saved, dict) and saved.get("stamp") == issue_stamp(issue):
+        saved = resolve_comparison(comparisons.get(issue["id"]), issue)
+        if saved is not None:
             active_comps.append((issue, saved))
 
     # Field stats

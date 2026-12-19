@@ -1,12 +1,12 @@
-"""다단계 Z.ai 비교 파이프라인(구조화 추출 -> 교차 비교 -> 원문 인용 대조)."""
+"""다단계 AI 비교 파이프라인(구조화 추출 -> 교차 비교 -> 원문 인용 대조)."""
 
 import hashlib
 import json
-import os
 import re
 import time
 
-from .paths import COMPARISONS, EXTRACT, FIND, PROMPT, SYNTHESIZE, load_local_env
+from . import llm
+from .paths import COMPARISONS, EXTRACT, FIND, PROMPT, SYNTHESIZE
 from .store import load_all_comparisons, save_comparison_record
 
 DIGITS = re.compile(r"\d+(?:\.\d+)?")
@@ -73,8 +73,7 @@ def accept_model(raw: dict, articles: list[dict]) -> dict | None:
 
 
 def model_ready() -> bool:
-    load_local_env()
-    return bool(os.environ.get("ZAI_API_KEY") and os.environ.get("ZAI_MODEL"))
+    return not llm.missing()
 
 
 def parse_json_payload(raw_text: str) -> dict:
@@ -98,45 +97,47 @@ def parse_json_payload(raw_text: str) -> dict:
     raise json.JSONDecodeError("no valid json object", cleaned, 0)
 
 
+RATE_WAITS = 4
+
+
 def call_model(body: dict, prompt: str | None = None, max_tokens: int = 3000, retries: int = 1) -> dict | None:
     if not model_ready():
         return None
-    key = os.environ["ZAI_API_KEY"]
-    model = os.environ["ZAI_MODEL"]
     instruction = prompt if prompt is not None else PROMPT.read_text(encoding="utf-8").strip()
-    import urllib.request
-
+    user_text = json.dumps(body, ensure_ascii=False)
     last_error: Exception | None = None
-    for attempt in range(retries + 1):
-        payload = {
-            "model": model,
-            "temperature": 0.1,
-            "max_tokens": max_tokens,
-            "thinking": {"type": "disabled"},
-            "response_format": {"type": "json_object"},
-            "messages": [
-                {"role": "system", "content": instruction},
-                {"role": "user", "content": json.dumps(body, ensure_ascii=False)},
-            ],
-        }
-        request = urllib.request.Request(
-            "https://api.z.ai/api/coding/paas/v4/chat/completions",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-            method="POST",
-        )
+    attempt = 0
+    waits = 0
+    while True:
         try:
-            with urllib.request.urlopen(request, timeout=90) as response:
-                data = json.loads(response.read().decode("utf-8"))
-            content = (data.get("choices") or [{}])[0].get("message", {}).get("content") or ""
-            return parse_json_payload(content)
+            return parse_json_payload(llm.complete(instruction, user_text, max_tokens))
+        except llm.LLMError as error:
+            last_error = error
+            if not error.retryable:
+                break
+            if error.wait and retries > 0 and waits < RATE_WAITS:
+                waits += 1  # 분당 한도는 안내된 시간만큼 쉬었다 다시 부르며, 일반 재시도 횟수를 쓰지 않는다
+                time.sleep(error.wait)
+                continue
+            if attempt >= retries:
+                break
+            attempt += 1
+            time.sleep(1.0)
         except Exception as error:
             last_error = error
-            if attempt < retries:
-                time.sleep(1.0)
+            if attempt >= retries:
+                break
+            attempt += 1
+            time.sleep(1.0)
     if last_error:
         raise last_error
     return None
+
+
+def prompt_id() -> str:
+    """지시문 파일 내용으로 만든 짧은 식별자. 프롬프트를 바꾸기 전후의 실험 결과를 구분하는 데 쓴다."""
+    text = "".join(path.read_text(encoding="utf-8") for path in (EXTRACT, SYNTHESIZE) if path.exists())
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:6]
 
 
 def cache_key(body: dict) -> str:
@@ -277,7 +278,7 @@ def _check_split(item, blobs: dict[str, str]) -> tuple[dict | None, str]:
         "basis": _norm(basis)[:200],
         "text": text,
         "sides": sides,
-        "model": "zai",
+        "model": "llm",
     }, ""
 
 
@@ -335,15 +336,16 @@ def run_packed(packed: list[dict], stamp: str) -> dict:
     if not model_ready():
         return {
             "stamp": stamp, "splits": [], "claims": [],
-            "error": "Z.ai 키가 없습니다. galrim/.env에 ZAI_API_KEY와 ZAI_MODEL을 넣어 주세요.",
+            "error": llm.missing(),
             "model": "", "latencyMs": 0, "verification": empty_ver,
         }
 
+    model = llm.label()
     t0 = time.perf_counter()
     claims: list[dict] = []
     if EXTRACT.exists():
         try:
-            raw_claims = call_model({"articles": packed}, EXTRACT.read_text(encoding="utf-8").strip(), max_tokens=2200)
+            raw_claims = call_model({"articles": packed}, EXTRACT.read_text(encoding="utf-8").strip(), max_tokens=6000)
             claims = accept_claims(raw_claims, packed)
         except Exception:
             claims = []
@@ -353,12 +355,12 @@ def run_packed(packed: list[dict], stamp: str) -> dict:
     if claims:
         payload["extracted_claims"] = claims
     try:
-        raw = call_model(payload, prompt_file.read_text(encoding="utf-8").strip(), max_tokens=3000)
+        raw = call_model(payload, prompt_file.read_text(encoding="utf-8").strip(), max_tokens=8000)
     except Exception as error:
         return {
             "stamp": stamp, "splits": [], "claims": claims,
-            "error": f"모델을 부르지 못했습니다. ({type(error).__name__})",
-            "model": "zai", "latencyMs": int((time.perf_counter() - t0) * 1000), "verification": empty_ver,
+            "error": f"모델을 부르지 못했습니다. ({error})"[:240],
+            "model": model, "latencyMs": int((time.perf_counter() - t0) * 1000), "verification": empty_ver,
         }
 
     splits, ver = verify_splits(raw, packed)
@@ -367,11 +369,11 @@ def run_packed(packed: list[dict], stamp: str) -> dict:
         return {
             "stamp": stamp, "splits": [], "claims": claims,
             "error": "모델이 고른 갈림이 원문 인용 대조를 통과하지 못해 올리지 않았습니다.",
-            "model": "zai", "latencyMs": latency_ms, "verification": ver,
+            "model": model, "latencyMs": latency_ms, "verification": ver,
         }
     return {
         "stamp": stamp, "splits": splits, "claims": claims,
-        "error": "", "model": "zai", "latencyMs": latency_ms, "verification": ver,
+        "error": "", "model": model, "latencyMs": latency_ms, "verification": ver,
     }
 
 
@@ -395,18 +397,74 @@ def save_comparison(issue_id: str, comparison: dict) -> None:
     COMPARISONS.write_text(json.dumps(stored, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def comparison_for(issue: dict) -> dict | None:
-    saved = load_comparisons().get(issue.get("id"))
-    if not isinstance(saved, dict) or saved.get("stamp") != issue_stamp(issue):
+def _quotes_still_present(splits: list[dict], issue: dict) -> bool:
+    blobs: dict[str, list[str]] = {}
+    for article in issue.get("articles") or []:
+        blobs.setdefault(article.get("source") or "", []).append(_blob(article))
+    for split in splits:
+        for side in split.get("sides") or []:
+            sentence = _norm(side.get("sentence") or "")
+            if not sentence or not any(sentence in blob for blob in blobs.get(side.get("source") or "", [])):
+                return False
+    return True
+
+
+def resolve_comparison(saved, issue: dict) -> dict | None:
+    """묶음이 바뀌어도 인용 문장이 지금 기사에 모두 남아 있으면 이전 분석을 쓴다."""
+    if not isinstance(saved, dict):
         return None
-    return saved
+    if saved.get("stamp") == issue_stamp(issue):
+        return saved
+    splits = saved.get("splits") or []
+    if saved.get("error") or not splits or not _quotes_still_present(splits, issue):
+        return None
+    return saved | {"stale": True}
+
+
+def comparison_for(issue: dict) -> dict | None:
+    return resolve_comparison(load_comparisons().get(issue.get("id")), issue)
 
 
 def compared_issue_ids(issues: list[dict]) -> set[str]:
     stored = load_comparisons()
     found = set()
     for issue in issues:
-        saved = stored.get(issue["id"])
-        if isinstance(saved, dict) and saved.get("stamp") == issue_stamp(issue) and saved.get("splits"):
+        saved = resolve_comparison(stored.get(issue["id"]), issue)
+        if saved and saved.get("splits"):
             found.add(issue["id"])
     return found
+
+
+def keep_previous(issue_id: str, fresh: dict) -> dict | None:
+    """새 호출이 실패했을 때 저장된 갈림이 있으면 덮어쓰지 않고 그것을 돌려준다."""
+    if not fresh.get("error"):
+        return None
+    saved = load_comparisons().get(issue_id)
+    if isinstance(saved, dict) and saved.get("splits") and not saved.get("error"):
+        return saved
+    return None
+
+
+HEALTH_HINTS = {
+    "1113": "Z.ai 잔액이 없습니다. 충전 전까지 저장된 분석만 보여 줍니다.",
+    "1210": "Z.ai 호출 옵션이 바뀌었습니다. llm.py의 thinking 설정을 확인하세요.",
+    "AuthenticationError": "Cursor 키가 맞지 않습니다. Cursor 대시보드에서 새 키를 받아 넣어 주세요.",
+    "RateLimitError": "Cursor 사용 한도에 걸렸습니다. 잠시 뒤 다시 확인하세요.",
+    "HTTP 401": "API 키가 맞지 않습니다.",
+    "HTTP 429": "API 사용 한도나 잔액이 부족합니다.",
+}
+
+
+def model_health() -> dict:
+    """아주 짧은 호출 한 번으로 키·잔액·호출 형식을 확인한다."""
+    checked = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    name = llm.label()
+    if not model_ready():
+        return {"ok": False, "message": llm.missing(), "checkedAt": checked, "model": name}
+    try:
+        call_model({"ping": True}, '{"ok":true} 이 JSON만 반환한다.', max_tokens=1500, retries=0)
+    except Exception as error:
+        detail = str(error)
+        hint = next((text for code, text in HEALTH_HINTS.items() if code in detail), "")
+        return {"ok": False, "message": hint or f"{name} 호출 실패: {detail[:120]}", "checkedAt": checked, "model": name}
+    return {"ok": True, "message": f"{name} 정상", "checkedAt": checked, "model": name}

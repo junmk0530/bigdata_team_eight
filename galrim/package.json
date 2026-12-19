@@ -1,0 +1,9 @@
+{
+  "name": "galrim-cursor-bridge",
+  "private": true,
+  "type": "module",
+  "description": "Windows에서 Python cursor-sdk가 막혀 있어 Cursor 모델 호출만 Node SDK로 대신한다.",
+  "dependencies": {
+    "@cursor/sdk": "^1.6.1"
+  }
+}

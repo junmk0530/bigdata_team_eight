@@ -12,12 +12,15 @@ from .body import Throttled, fetch_body
 from .cluster import cluster, hash32
 from .collect import fetch_feeds
 from . import evaluate
-from .compose import ask_issue, comparison_for, control_pack, issue_stamp, run_packed, save_comparison
+from .store import load_run, save_run_record
+from .compose import (
+    ask_issue, comparison_for, control_pack, issue_stamp, keep_previous, prompt_id, run_packed, save_comparison,
+)
 from .nouns import nouns
 from .paths import LIVE
 from .rank import ARTICLE_WEIGHT, FIELD_ORDER, OUTLET_WEIGHT, issue_category, ranking, rankings, score
 from .rank import outlets as outlet_names
-from .store import save_cluster_run, save_control_run, save_pair_samples
+from .store import save_cluster_run, save_control_run, save_pair_samples, save_plant_run
 
 LOCK = threading.Lock()
 LEAD = 300
@@ -193,6 +196,9 @@ def ask(issue_id: str) -> dict | None:
         return None
     comparison = ask_issue(issue)
     comparison["at"] = datetime.now(timezone.utc).isoformat()
+    previous = keep_previous(issue_id, comparison)
+    if previous is not None:
+        return previous | {"error": comparison["error"], "kept": True}
     with LOCK:
         save_comparison(issue_id, comparison)
     return comparison
@@ -265,8 +271,67 @@ def run_controls(limit: int = 10) -> list[dict]:
     return done
 
 
+def run_plants(limit: int = 10) -> list[dict]:
+    """상위 이슈에서 숫자 하나를 바꾼 복사본을 만들어 모델이 그 갈림을 찾는지 본다."""
+    from . import plant
+
+    result = load()
+    if not result:
+        return []
+    done = []
+    for issue in _pick_batch_targets(result, limit * 4):
+        if len(done) >= limit:
+            break
+        planted = plant.plant_pack(issue)
+        if planted is None:
+            continue
+        packed, info = planted
+        comp = run_packed(packed, issue_stamp(issue))
+        status = plant.judge(comp, info)
+        save_plant_run(
+            datetime.now(timezone.utc).isoformat(), issue["id"], comp.get("model") or "", info, status, comp,
+            prompt_id=prompt_id(),
+        )
+        print(
+            f"[{len(done) + 1}/{limit}] {issue['headline'][:28]} | {info['original']} -> {info['altered']} : {status}",
+            flush=True,
+        )
+        done.append({"status": status, "model": comp.get("model") or "", "issue": issue["id"]})
+    return done
+
+
+def analyze_runs(limit: int, tag: str, force: bool = False) -> list[dict]:
+    """같은 이슈를 모델별로 따로 저장해 비교한다. 화면에 쓰는 저장분은 건드리지 않는다."""
+    from . import runs
+
+    result = load()
+    if not result:
+        return []
+    targets = _pick_batch_targets(result, limit)
+    saved = load_run(tag)
+    done = []
+    for index, issue in enumerate(targets, 1):
+        existing = saved.get(issue["id"])
+        if not force and existing and not existing.get("error") and existing.get("stamp") == issue_stamp(issue):
+            done.append({"id": issue["id"], "skipped": True, "splits": len(existing.get("splits") or [])})
+            continue
+        comp = ask_issue(issue)
+        comp["at"] = datetime.now(timezone.utc).isoformat()
+        comp["issue"] = runs.issue_meta(issue)
+        save_run_record(tag, issue["id"], comp, comp["at"])
+        ver = comp.get("verification") or {}
+        print(
+            f"[{index}/{len(targets)}] {tag} | {issue['headline'][:30]} -> 갈림 {len(comp.get('splits') or [])}건 "
+            f"(검증 {ver.get('passed', 0)}/{ver.get('checked', 0)}, {comp.get('latencyMs', 0)}ms)"
+            f"{' ERR:' + comp['error'][:80] if comp.get('error') else ''}",
+            flush=True,
+        )
+        done.append({"id": issue["id"], "skipped": False, "splits": len(comp.get("splits") or []), "error": comp.get("error", "")})
+    return done
+
+
 def analyze_top(limit: int = 20, force: bool = False) -> list[dict]:
-    """분야별 상위 이슈를 Z.ai 다단계 파이프라인으로 배치 분석한다."""
+    """분야별 상위 이슈를 AI 다단계 파이프라인으로 배치 분석한다."""
     result = load()
     if not result:
         return []
@@ -279,6 +344,11 @@ def analyze_top(limit: int = 20, force: bool = False) -> list[dict]:
             continue
         comp = ask_issue(issue)
         comp["at"] = datetime.now(timezone.utc).isoformat()
+        previous = keep_previous(issue["id"], comp)
+        if previous is not None:
+            print(f"[{index}/{len(targets)}] {issue['headline'][:34]} -> 호출 실패, 기존 결과 유지 ({comp['error']})", flush=True)
+            done.append({"id": issue["id"], "skipped": True, "splits": len(previous.get("splits") or []), "error": comp["error"]})
+            continue
         with LOCK:
             save_comparison(issue["id"], comp)
         ver = comp.get("verification") or {}
