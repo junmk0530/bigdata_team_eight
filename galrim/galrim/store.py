@@ -122,6 +122,10 @@ def connect(db_path: Path | None = None) -> sqlite3.Connection:
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(comparisons)")}
     if "reasons_json" not in columns:
         conn.execute("ALTER TABLE comparisons ADD COLUMN reasons_json TEXT NOT NULL DEFAULT '{}'")
+    control_columns = {row["name"] for row in conn.execute("PRAGMA table_info(control_runs)")}
+    for column in ("model", "prompt_id"):
+        if column not in control_columns:
+            conn.execute(f"ALTER TABLE control_runs ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
     plant_columns = {row["name"] for row in conn.execute("PRAGMA table_info(plant_runs)")}
     if "prompt_id" not in plant_columns:
         conn.execute("ALTER TABLE plant_runs ADD COLUMN prompt_id TEXT NOT NULL DEFAULT ''")
@@ -442,7 +446,7 @@ def load_split_labels(db_path: Path | None = None) -> list[dict]:
     return [
         {
             "splitKey": row["split_key"], "annotator": row["annotator"], "issueId": row["issue_id"],
-            "type": row["split_type"], "label": row["label"], "note": row["note"],
+            "type": row["split_type"], "label": row["label"], "note": row["note"], "at": row["labeled_at"],
         }
         for row in rows
     ]
@@ -484,7 +488,10 @@ def save_pair_label(pair_key: str, annotator: str, label: str, at: str, db_path:
 def load_pair_labels(db_path: Path | None = None) -> list[dict]:
     with closing(connect(db_path)) as conn:
         rows = conn.execute("SELECT * FROM pair_labels").fetchall()
-    return [{"pairKey": row["pair_key"], "annotator": row["annotator"], "label": row["label"]} for row in rows]
+    return [
+        {"pairKey": row["pair_key"], "annotator": row["annotator"], "label": row["label"], "at": row["labeled_at"]}
+        for row in rows
+    ]
 
 
 def load_articles_by_ids(ids: list[str], db_path: Path | None = None) -> dict[str, dict]:
@@ -496,14 +503,16 @@ def load_articles_by_ids(ids: list[str], db_path: Path | None = None) -> dict[st
     return {row["id"]: _row_to_article(row) for row in rows}
 
 
-def save_control_run(at: str, issue_id: str, result: dict, db_path: Path | None = None) -> None:
+def save_control_run(at: str, issue_id: str, result: dict, db_path: Path | None = None, prompt_id: str = "") -> None:
     ver = result.get("verification") or {}
     with closing(connect(db_path)) as conn:
         conn.execute(
-            "INSERT INTO control_runs (ran_at, issue_id, checked_count, passed_count, error, splits_json) VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO control_runs (ran_at, issue_id, checked_count, passed_count, error, splits_json, model, prompt_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 at, issue_id, int(ver.get("checked") or 0), int(ver.get("passed") or 0),
                 result.get("error") or "", json.dumps(result.get("splits") or [], ensure_ascii=False),
+                result.get("model") or "", prompt_id,
             ),
         )
         conn.commit()
@@ -554,6 +563,7 @@ def load_control_runs(db_path: Path | None = None) -> list[dict]:
         {
             "at": row["ran_at"], "issueId": row["issue_id"], "checked": row["checked_count"],
             "passed": row["passed_count"], "error": row["error"],
+            "model": row["model"], "promptId": row["prompt_id"],
         }
         for row in rows
     ]

@@ -244,8 +244,7 @@ def sweep(articles: list[dict], tokens: list[set[str]]) -> list[dict]:
     return results
 
 
-def control_report(runs: list[dict] | None = None) -> dict:
-    runs = load_control_runs() if runs is None else runs
+def _control_counts(runs: list[dict]) -> dict:
     done = [run for run in runs if not run["error"] or run["checked"]]
     proposed = sum(1 for run in done if run["checked"])
     passed = sum(1 for run in done if run["passed"])
@@ -255,6 +254,16 @@ def control_report(runs: list[dict] | None = None) -> dict:
         "falsePositiveRuns": passed,
         "falsePositivePct": round(passed / len(done) * 100, 1) if done else None,
     }
+
+
+def control_report(runs: list[dict] | None = None) -> dict:
+    """전체 합계와 모델·프롬프트 버전별 오탐률. 같은 기사를 복제한 입력이라 갈림이 나오면 모두 오탐이다."""
+    runs = load_control_runs() if runs is None else runs
+    groups: dict[str, list[dict]] = {}
+    for run in runs:
+        key = f"{run.get('model') or '?'} · 프롬프트 {run.get('promptId') or '?'}"
+        groups.setdefault(key, []).append(run)
+    return _control_counts(runs) | {"byModel": {key: _control_counts(rows) for key, rows in groups.items()}}
 
 
 def plant_report() -> dict:

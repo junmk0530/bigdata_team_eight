@@ -60,6 +60,8 @@ Cursor는 도구를 모두 끈 채 빈 폴더(`data/llm_sandbox`)에서 실행�
 
 라벨 정의와 판정 순서는 [docs/labeling-guide.md](docs/labeling-guide.md)에 있다. 팀원 모두가 같은 기준으로 독립 판정한다.
 
+각자 PC에서 같은 데이터(`data/galrim.db`, `data/live.json`)로 `serve 8775 0`을 켜 판정하고, `export-labels 파일.json 이름`으로 라벨만 내보낸다. 담당자는 `import-labels 파일.json...`로 합친다. 다른 데이터로 판정한 라벨은 걸러 건수로 알려 주고, 같은 파일을 다시 합쳐도 결과가 같다. 자세한 절차는 가이드의 3-1절.
+
 ## 모델 비교와 대조군
 
 - `analyze 40 --run 이름`: 결과를 화면용 저장분과 따로 실행 기록에 저장한다. 모델마다 이름을 달리해 같은 이슈를 돌린다.

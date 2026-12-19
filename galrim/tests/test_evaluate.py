@@ -113,6 +113,19 @@ class AgreementTests(unittest.TestCase):
         self.assertEqual(report["runs"], 2)
         self.assertEqual(report["falsePositivePct"], 50.0)
 
+    def test_control_report_groups_by_model_and_prompt(self):
+        runs = [
+            {"checked": 1, "passed": 1, "error": "", "model": "A", "promptId": "p1"},
+            {"checked": 0, "passed": 0, "error": "", "model": "A", "promptId": "p1"},
+            {"checked": 0, "passed": 0, "error": "", "model": "B", "promptId": "p1"},
+            {"checked": 0, "passed": 0, "error": ""},
+        ]
+        report = control_report(runs)
+        self.assertEqual(report["runs"], 4)
+        self.assertEqual(report["byModel"]["A · 프롬프트 p1"]["falsePositivePct"], 50.0)
+        self.assertEqual(report["byModel"]["B · 프롬프트 p1"]["falsePositivePct"], 0.0)
+        self.assertIn("? · 프롬프트 ?", report["byModel"])
+
 
 class ReviewStoreTests(unittest.TestCase):
     def test_labels_roundtrip_and_overwrite(self):

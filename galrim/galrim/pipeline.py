@@ -260,7 +260,7 @@ def run_controls(limit: int = 10) -> list[dict]:
         if not packed:
             continue
         comp = run_packed(packed, issue_stamp(issue))
-        save_control_run(datetime.now(timezone.utc).isoformat(), issue["id"], comp)
+        save_control_run(datetime.now(timezone.utc).isoformat(), issue["id"], comp, prompt_id=prompt_id())
         ver = comp.get("verification") or {}
         print(
             f"[{index}/{limit}] 대조군 {issue['headline'][:30]} -> 모델 제안 {ver.get('checked', 0)}건, "

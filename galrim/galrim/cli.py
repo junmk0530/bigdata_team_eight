@@ -6,11 +6,12 @@ from .pipeline import analyze_runs, analyze_top, rebuild, refresh, run_controls,
 USAGE = (
     "사용법: python -m galrim refresh | rebuild | analyze [이슈 수] [--force] [--run [이름]] | "
     "runs [이름...] | snapshot 이름 모델앞부분 | use-run 이름 | "
+    "export-labels 파일.json 검수자 | import-labels 파일.json... | "
     "control [이슈 수] | plant [이슈 수] | sample-pairs [쌍 수] | tune | evaluate | health | "
     "serve [포트] [수집 간격 분, 0이면 끔]"
 )
 COMMANDS = {
-    "refresh", "rebuild", "analyze", "runs", "snapshot", "use-run", "control", "plant",
+    "refresh", "rebuild", "analyze", "runs", "snapshot", "use-run", "control", "plant", "export-labels", "import-labels",
     "sample-pairs", "tune", "evaluate", "health", "serve",
 }
 
@@ -87,6 +88,43 @@ def main(argv: list[str] | None = None) -> None:
         runs = run_controls(int(argv[1]) if len(argv) > 1 else 10)
         hits = sum(1 for run in runs if run.get("splits"))
         print(f"대조군 {len(runs)}건 중 갈림이 나온 건 {hits}건 (모두 오탐)")
+        return
+    if command == "export-labels":
+        from datetime import datetime, timezone
+        from pathlib import Path
+        from . import labelsync
+        names = labelsync.annotators()
+        if len(argv) < 3:
+            raise SystemExit(
+                "사용법: python -m galrim export-labels 파일.json 검수자이름\n"
+                f"이 PC에 라벨이 있는 검수자: {', '.join(names) or '없음'}"
+            )
+        if argv[2] not in names:
+            raise SystemExit(f"'{argv[2]}'의 라벨이 없습니다. 이 PC의 검수자: {', '.join(names) or '없음'}")
+        payload = labelsync.export_labels(argv[2], datetime.now(timezone.utc).isoformat())
+        labelsync.write_file(Path(argv[1]), payload)
+        print(f"{argv[2]}: 갈림 {len(payload['splitLabels'])}건, 기사 쌍 {len(payload['pairLabels'])}건을 {argv[1]}에 저장했습니다.")
+        return
+    if command == "import-labels":
+        from pathlib import Path
+        from . import labelsync
+        from .evaluate import PAIR_LABELS, SPLIT_LABELS
+        if len(argv) < 2:
+            raise SystemExit("사용법: python -m galrim import-labels 파일.json [파일.json ...]")
+        split_keys, pair_keys = labelsync.current_keys()
+        for name in argv[1:]:
+            try:
+                stats = labelsync.import_labels(
+                    labelsync.read_file(Path(name)), split_keys, pair_keys, set(SPLIT_LABELS), set(PAIR_LABELS),
+                )
+            except ValueError as error:
+                print(f"건너뜀 {name}: {error}")
+                continue
+            print(
+                f"{name} ({stats['annotator']}): 갈림 {stats['splitAdded']}건 추가·{stats['splitKept']}건 유지·"
+                f"{stats['splitUnknown']}건 다른 데이터, 기사 쌍 {stats['pairAdded']}건 추가·{stats['pairKept']}건 유지·"
+                f"{stats['pairUnknown']}건 다른 데이터, 형식 오류 {stats['invalid']}건"
+            )
         return
     if command == "plant":
         rows = run_plants(int(argv[1]) if len(argv) > 1 else 10)
