@@ -74,7 +74,7 @@ galrim/
   docs/            라벨링 가이드
   review-web/      팀 검수용 웹 (Supabase + Vercel 정적 페이지)
   deploy/          Docker / Hugging Face Spaces 배포 스크립트
-docs/weekly/       주간 진행 보고서
+docs/weekly/       주간 진행 보고서 (1~6주차)
 ```
 
 ## 주제 변경 이력

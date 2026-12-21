@@ -2,7 +2,8 @@
 
 **팀명:** eight_team
 **팀 레포:** https://github.com/junmk0530/bigdata_team_eight
-**작성일:** 2026-12-10
+**작성일:** 2026-12-02
+**기준 커밋:** [`c9ce9ed`](https://github.com/junmk0530/bigdata_team_eight/commit/c9ce9ed) (테스트 42개 통과)
 
 ## 1. 이번 주 목표
 

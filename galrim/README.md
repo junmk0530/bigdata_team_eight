@@ -106,7 +106,7 @@ python -m galrim restore-data
 
 ```bash
 python -m galrim evaluate     # 사람 검수 기준 갈림 정밀도·κ, 군집 정밀도/재현율, 대조군
-python -m galrim runs         # 모델별 실행 기록 비교 (같은 입력 40건)
+python -m galrim runs         # 모델별 실행 기록 비교 (같은 입력 38건)
 python -m galrim rebuild      # 저장된 7일 기사로 하이브리드 군집화·벤치마크 재계산 (수 분)
 python -m galrim serve        # http://127.0.0.1:8775 (수집 끔)
 ```

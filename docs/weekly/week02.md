@@ -3,6 +3,9 @@
 **팀명:** eight_team
 **팀 레포:** https://github.com/junmk0530/bigdata_team_eight
 **작성일:** 2026-11-18
+**기준 커밋:** [`12ad0a2`](https://github.com/junmk0530/bigdata_team_eight/commit/12ad0a2)
+
+> 이 주차의 초기 프로토타입(NewsLens / SameStory) 관련 파일(`docs/DATA.md`, `docs/EXPERIMENT.md`, `public/data/headlines.json`)은 이후 한국어 실시간 뉴스 보도 비교 서비스인 **갈림길**로 주제를 전환하면서 최종 제출본([`2bca086`](https://github.com/junmk0530/bigdata_team_eight/commit/2bca086))에서 정리되었다. 당시 코드와 실험 문서는 커밋 [`12ad0a2`](https://github.com/junmk0530/bigdata_team_eight/commit/12ad0a2)(정리 직전 [`536d663`](https://github.com/junmk0530/bigdata_team_eight/commit/536d663))에서 그대로 확인할 수 있다.
 
 ## 1. 이번 주 목표
 

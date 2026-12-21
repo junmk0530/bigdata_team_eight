@@ -2,6 +2,7 @@
 
 **팀명:** eight_team
 **팀 레포:** https://github.com/junmk0530/bigdata_team_eight
+**작성일:** 2026-11-04
 
 ## 1. 이번 주 목표
 
