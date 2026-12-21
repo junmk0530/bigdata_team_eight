@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>갈림길 · 사람 검수</title>
+<style>
+  :root {
+    --ink: #1c2430; --muted: #5d6877; --line: #dde2e8; --bg: #f5f6f8; --card: #fff;
+    --accent: #1f5fbf; --accent-soft: #e8f0fc; --ok: #1d7a4d; --warn: #b4531a;
+    --number: #1f5fbf; --conclusion: #8a3b9e; --framing: #b4531a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.6 "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 20px 16px 120px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h3 { margin: 6px 0 2px; font-size: 17px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  a { color: var(--accent); }
+  button, input { font: inherit; }
+  .box { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .login { max-width: 420px; margin: 8vh auto 0; }
+  .login label { display: block; margin: 14px 0 4px; font-weight: 600; }
+  .login input { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+  .btn { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 10px 18px; cursor: pointer; font-weight: 600; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+  .err { color: #b3261e; margin: 10px 0 0; min-height: 1.4em; }
+  header.top { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 12px 0 10px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .bar .grow { flex: 1; }
+  .tab { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+  .tab.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .meter { height: 6px; background: var(--line); border-radius: 99px; overflow: hidden; margin-top: 8px; }
+  .meter i { display: block; height: 100%; background: var(--ok); width: 0; transition: width .25s; }
+  details.guide { margin-bottom: 14px; }
+  details.guide summary { cursor: pointer; font-weight: 600; }
+  details.guide ol { margin: 8px 0 0 18px; padding: 0; }
+  .item { margin-bottom: 14px; scroll-margin-top: 110px; }
+  .item.done { border-left: 4px solid var(--ok); }
+  .tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; color: #fff; }
+  .tag.number { background: var(--number); } .tag.conclusion { background: var(--conclusion); } .tag.framing { background: var(--framing); }
+  .done-mark { color: var(--ok); font-weight: 700; font-size: 13px; margin-left: 8px; }
+  .explain { margin: 8px 0; }
+  .basis { color: var(--muted); font-size: 13px; margin: 4px 0 8px; }
+  .quotes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin: 10px 0 12px; }
+  .quote { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: #fbfcfd; }
+  .quote header { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 4px; }
+  .quote mark { background: #ffe9a8; padding: 0 2px; border-radius: 3px; }
+  .verdicts { display: grid; gap: 6px; margin: 8px 0; }
+  .verdicts label { display: flex; gap: 8px; align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; cursor: pointer; background: #fff; }
+  .verdicts label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+  .row { display: flex; gap: 8px; }
+  .row input[type=text] { flex: 1; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+  .pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 640px) { .pairs { grid-template-columns: 1fr; } }
+  .pair { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: #fbfcfd; }
+  .pair h4 { margin: 4px 0; font-size: 15px; }
+  .choose { display: flex; gap: 10px; margin-top: 12px; }
+  .choose button { flex: 1; padding: 12px; border-radius: 8px; border: 2px solid var(--line); background: #fff; font-weight: 700; cursor: pointer; }
+  .choose button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: #1c2430; color: #fff; padding: 9px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20; }
+  .toast.show { opacity: .95; } .toast.bad { background: #b3261e; }
+  .hide { display: none !important; }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<div class="toast" id="toast"></div>
+<script src="config.js"></script>
+<script>
+"use strict";
+const SPLIT_CHOICES = [
+  ["real", "실제 갈림", "같은 기준에서 숫자·결론·강조가 인용 문장에 뚜렷이 다르다"],
+  ["basis", "기준 차이", "기간·출처·보도 시점·세는 방식이 달라서 생긴 차이다"],
+  ["same", "같은 내용, 표현만 다름", "반올림·단위 환산·동의어·같은 값의 다른 표현이다"],
+  ["unsupported", "인용이 설명을 뒷받침하지 못함", "설명이 인용 문장만으로는 성립하지 않는다"],
+];
+const TYPE_NAMES = { number: "수치 불일치", conclusion: "결론 대립", framing: "프레이밍 차이" };
+const state = { who: localStorage.getItem("galrim.who") || "", pass: sessionStorage.getItem("galrim.pass") || "", tab: "split", data: { split: null, pair: null }, onlyTodo: false };
+const app = document.getElementById("app");
+
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (v === true) el.setAttribute(k, "");
+    else if (v !== false && v != null) el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return el;
+}
+function toast(text, bad) {
+  const t = document.getElementById("toast");
+  t.textContent = text; t.className = "toast show" + (bad ? " bad" : "");
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => (t.className = "toast"), bad ? 3500 : 1200);
+}
+async function rpc(name, args) {
+  const { url, key } = window.GALRIM_REVIEW || {};
+  if (!url || !key) throw new Error("config.js에 주소와 키가 없습니다.");
+  const headers = { apikey: key, "Content-Type": "application/json" };
+  if (key.startsWith("eyJ")) headers.Authorization = "Bearer " + key;
+  let res;
+  try { res = await fetch(url.replace(/\/$/, "") + "/rest/v1/rpc/" + name, { method: "POST", headers, body: JSON.stringify(args) }); }
+  catch { throw new Error("서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요."); }
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(res.status === 400 && body && body.message ? body.message : (body && body.message) || "요청에 실패했습니다 (" + res.status + ")");
+  return body;
+}
+async function load(kind) {
+  state.data[kind] = await rpc("review_list", { p_pass: state.pass, p_kind: kind, p_annotator: state.who });
+}
+async function save(kind, item, label, note) {
+  await rpc("review_save", { p_pass: state.pass, p_annotator: state.who, p_kind: kind, p_key: item.key, p_label: label, p_note: note || "" });
+  item.label = label; item.note = note || "";
+}
+
+function login(message) {
+  const name = h("input", { id: "who", maxlength: "20", value: state.who, autocomplete: "off" });
+  const pass = h("input", { id: "pass", type: "password", autocomplete: "off" });
+  const err = h("p", { class: "err" }, message || "");
+  const go = async () => {
+    const who = name.value.trim();
+    if (!who || !pass.value) { err.textContent = "이름과 비밀번호를 모두 입력하세요."; return; }
+    btn.disabled = true; err.textContent = "";
+    state.who = who; state.pass = pass.value;
+    try {
+      await Promise.all([load("split"), load("pair")]);
+      localStorage.setItem("galrim.who", who); sessionStorage.setItem("galrim.pass", state.pass);
+      view();
+    } catch (e) { btn.disabled = false; err.textContent = e.message; }
+  };
+  const btn = h("button", { class: "btn", onclick: go }, "시작");
+  pass.addEventListener("keydown", (e) => e.key === "Enter" && go());
+  app.replaceChildren(h("div", { class: "box login" },
+    h("h1", {}, "갈림길 사람 검수"),
+    h("p", { class: "muted" }, "모델이 고른 보도 차이가 실제로 같은 기준의 차이인지 판정합니다. 누가 맞는지는 묻지 않습니다."),
+    h("label", { for: "who" }, "검수자 이름 (영문 이니셜 권장)"), name,
+    h("p", { class: "small muted" }, "끝까지 같은 이름을 쓰세요. 이름이 다르면 다른 사람으로 집계됩니다."),
+    h("label", { for: "pass" }, "팀 비밀번호"), pass,
+    h("p", {}, btn), err,
+  ));
+  (state.who ? pass : name).focus();
+}
+
+function highlight(sentence, raw) {
+  const i = raw ? sentence.indexOf(raw) : -1;
+  if (i < 0) return [sentence];
+  return [sentence.slice(0, i), h("mark", {}, raw), sentence.slice(i + raw.length)];
+}
+function nextTodo(kind, fromKey) {
+  const list = state.data[kind];
+  const start = Math.max(0, list.findIndex((x) => x.key === fromKey));
+  const order = [...list.slice(start + 1), ...list.slice(0, start)];
+  return order.find((x) => !x.label);
+}
+function focusItem(kind, item) {
+  const el = item && document.getElementById(kind + ":" + item.key);
+  if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function splitCard(item, index) {
+  const p = item.payload;
+  const chosen = item.label || "";
+  const radios = SPLIT_CHOICES.map(([v, t, d]) => h("label", {},
+    h("input", { type: "radio", name: "r" + item.key, value: v, checked: v === chosen }),
+    h("span", {}, h("b", {}, t), h("br"), h("span", { class: "small muted" }, d))));
+  const note = h("input", { type: "text", maxlength: "200", placeholder: "메모 (선택)", value: item.note || "" });
+  const mark = h("span", { class: "done-mark" }, item.label ? "판정함 ✓" : "");
+  const card = h("section", { class: "box item" + (item.label ? " done" : ""), id: "split:" + item.key });
+  const saveBtn = h("button", { class: "btn", onclick: async () => {
+    const picked = card.querySelector("input[type=radio]:checked");
+    if (!picked) { toast("판정을 먼저 고르세요.", true); return; }
+    saveBtn.disabled = true;
+    try {
+      await save("split", item, picked.value, note.value);
+      card.classList.add("done"); mark.textContent = "판정함 ✓"; progress(); toast("저장했습니다");
+      focusItem("split", nextTodo("split", item.key));
+    } catch (e) { toast(e.message, true); }
+    saveBtn.disabled = false;
+  } }, "저장");
+  card.append(
+    h("div", {}, h("span", { class: "tag " + (TYPE_NAMES[p.type] ? p.type : "conclusion") }, TYPE_NAMES[p.type] || "보도 차이"), mark,
+      h("span", { class: "small muted", style: "float:right" }, (index + 1) + "번")),
+    h("h3", {}, p.topic),
+    h("p", { class: "small muted" }, "이슈: " + p.headline),
+    h("p", { class: "explain" }, p.text),
+    p.basis ? h("p", { class: "basis" }, "비교 기준(모델 설명): " + p.basis) : null,
+    h("div", { class: "quotes" }, p.sides.map((s) => h("div", { class: "quote" },
+      h("header", {}, h("b", {}, s.source), s.url ? h("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, "원문 ↗") : null),
+      h("div", {}, "“", highlight(s.sentence, s.raw), "”")))),
+    h("div", { class: "verdicts" }, radios),
+    h("div", { class: "row" }, note, saveBtn),
+  );
+  return card;
+}
+
+function pairCard(item, index) {
+  const p = item.payload;
+  const side = (a) => h("div", { class: "pair" },
+    h("div", { class: "small muted" }, a.source + (a.stamp ? " · " + a.stamp : "")),
+    h("h4", {}, a.url ? h("a", { href: a.url, target: "_blank", rel: "noopener noreferrer" }, a.title) : a.title),
+    h("div", { class: "small muted" }, a.excerpt));
+  const card = h("section", { class: "box item" + (item.label ? " done" : ""), id: "pair:" + item.key });
+  const mark = h("span", { class: "done-mark" }, item.label ? "판정함 ✓" : "");
+  const buttons = [["same", "같은 사건"], ["different", "다른 사건"]].map(([v, t]) => h("button", { class: item.label === v ? "on" : "", onclick: async () => {
+    buttons.forEach((b) => (b.disabled = true));
+    try {
+      await save("pair", item, v, "");
+      buttons.forEach((b, i) => b.classList.toggle("on", ["same", "different"][i] === v));
+      card.classList.add("done"); mark.textContent = "판정함 ✓"; progress(); toast("저장했습니다");
+      focusItem("pair", nextTodo("pair", item.key));
+    } catch (e) { toast(e.message, true); }
+    buttons.forEach((b) => (b.disabled = false));
+  } }, t));
+  card.append(h("div", { class: "small muted" }, (index + 1) + "번", mark), h("div", { class: "pairs" }, side(p.left), side(p.right)), h("div", { class: "choose" }, buttons));
+  return card;
+}
+
+function progress() {
+  const list = state.data[state.tab] || [];
+  const done = list.filter((x) => x.label).length;
+  const el = document.getElementById("count"), bar = document.getElementById("bar");
+  if (el) el.textContent = done + " / " + list.length + (state.tab === "split" ? "건" : "쌍") + " 판정";
+  if (bar) bar.style.width = (list.length ? (100 * done) / list.length : 0) + "%";
+  for (const k of ["split", "pair"]) {
+    const t = document.getElementById("tab-" + k);
+    if (t) t.textContent = (k === "split" ? "갈림 검수" : "기사 쌍 검수") + " " + (state.data[k] || []).filter((x) => x.label).length + "/" + (state.data[k] || []).length;
+  }
+}
+
+function view() {
+  const kind = state.tab;
+  const list = state.data[kind] || [];
+  const guide = kind === "split"
+    ? h("details", { class: "box guide" }, h("summary", {}, "판정 순서 (위에서부터 첫 번째로 해당하는 것을 고르세요)"),
+        h("ol", {},
+          h("li", {}, "인용 문장이 모델의 설명을 뒷받침하지 못하면 → 인용이 설명을 뒷받침하지 못함"),
+          h("li", {}, "기간·집계 출처·보도 시점·세는 방식이 다르면 → 기준 차이"),
+          h("li", {}, "같은 내용을 표현만 다르게 쓴 것이면 → 같은 내용, 표현만 다름"),
+          h("li", {}, "그 외에 같은 기준에서 실제로 다르면 → 실제 갈림")),
+        h("p", { class: "small muted" }, "누가 맞는지는 판단하지 않습니다. 도저히 모르겠으면 저장하지 않고 넘어가세요. 팀원과 끝날 때까지 상의하지 않습니다."))
+    : h("details", { class: "box guide" }, h("summary", {}, "판정 기준"),
+        h("p", {}, "두 기사가 같은 하나의 발생(같은 발표·사고·경기·판결, 그 후속 보도 포함)을 다루면 ‘같은 사건’입니다. 같은 인물·주제라도 별개의 발생이면 ‘다른 사건’입니다. 여러 사건을 모은 종합 기사는 ‘다른 사건’입니다. 쌍마다 20초를 넘기지 마세요."));
+  const shown = list.map((item, i) => ({ item, i })).filter(({ item }) => !(state.onlyTodo && item.label));
+  const sorted = shown.sort((a, b) => (!!a.item.label - !!b.item.label) || (a.i - b.i));
+  const cards = sorted.map(({ item, i }) => (kind === "split" ? splitCard(item, i) : pairCard(item, i)));
+  app.replaceChildren(
+    h("header", { class: "top" },
+      h("div", { class: "bar" },
+        h("button", { class: "tab" + (kind === "split" ? " on" : ""), id: "tab-split", onclick: () => { state.tab = "split"; view(); } }, "갈림 검수"),
+        h("button", { class: "tab" + (kind === "pair" ? " on" : ""), id: "tab-pair", onclick: () => { state.tab = "pair"; view(); } }, "기사 쌍 검수"),
+        h("span", { class: "grow" }),
+        h("span", { class: "small muted" }, state.who, " · "), h("span", { class: "small", id: "count" }),
+        h("label", { class: "small" }, h("input", { type: "checkbox", checked: state.onlyTodo, onchange: (e) => { state.onlyTodo = e.target.checked; view(); } }), " 미판정만"),
+        h("button", { class: "btn ghost", onclick: () => { sessionStorage.removeItem("galrim.pass"); state.pass = ""; state.data = { split: null, pair: null }; login(); } }, "나가기")),
+      h("div", { class: "meter" }, h("i", { id: "bar" }))),
+    guide,
+    ...(cards.length ? cards : [h("div", { class: "box muted" }, list.length ? "모두 판정했습니다. 수고하셨습니다." : "올라온 항목이 없습니다. 담당자에게 문의하세요.")]),
+  );
+  progress();
+}
+
+(async function start() {
+  if (state.who && state.pass) {
+    try { await Promise.all([load("split"), load("pair")]); view(); return; }
+    catch (e) { login(e.message); return; }
+  }
+  login();
+})();
+</script>
+</body>
+</html>

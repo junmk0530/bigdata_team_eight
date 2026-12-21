@@ -1,0 +1,456 @@
+{
+  "version": 1,
+  "annotator": "SJH",
+  "exportedAt": "2026-12-21T00:19:53.845682+00:00",
+  "splitLabels": [
+    {
+      "splitKey": "0701958589323141",
+      "issueId": "i-478808086",
+      "type": "framing",
+      "label": "same",
+      "note": "",
+      "at": "2026-12-19T09:36:33+00:00"
+    },
+    {
+      "splitKey": "078c37aad7ed6bbc",
+      "issueId": "i-639958796",
+      "type": "framing",
+      "label": "same",
+      "note": "",
+      "at": "2026-12-19T09:38:17+00:00"
+    },
+    {
+      "splitKey": "0ee0ca7849bca729",
+      "issueId": "i-3596768494",
+      "type": "framing",
+      "label": "same",
+      "note": "",
+      "at": "2026-12-19T09:38:31+00:00"
+    },
+    {
+      "splitKey": "104fe935f226c16a",
+      "issueId": "i-535069696",
+      "type": "conclusion",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-19T09:39:28+00:00"
+    },
+    {
+      "splitKey": "14a45a648f50f860",
+      "issueId": "i-193459157",
+      "type": "number",
+      "label": "same",
+      "note": "",
+      "at": "2026-12-19T09:40:19+00:00"
+    },
+    {
+      "splitKey": "2a9a65e1d80bed8e",
+      "issueId": "i-1042906993",
+      "type": "number",
+      "label": "basis",
+      "note": "",
+      "at": "2026-12-19T09:39:56+00:00"
+    },
+    {
+      "splitKey": "2c3037a765e0105a",
+      "issueId": "i-1011743800",
+      "type": "framing",
+      "label": "same",
+      "note": "",
+      "at": "2026-12-19T09:40:11+00:00"
+    },
+    {
+      "splitKey": "2dcf0ce3c20f6273",
+      "issueId": "i-2175874234",
+      "type": "conclusion",
+      "label": "same",
+      "note": "",
+      "at": "2026-12-19T09:40:36+00:00"
+    },
+    {
+      "splitKey": "3ade85ed16e297c4",
+      "issueId": "i-2656174554",
+      "type": "conclusion",
+      "label": "same",
+      "note": "",
+      "at": "2026-12-19T09:40:43+00:00"
+    },
+    {
+      "splitKey": "438affd897d1dfae",
+      "issueId": "i-907966417",
+      "type": "number",
+      "label": "same",
+      "note": "",
+      "at": "2026-12-19T09:40:49+00:00"
+    },
+    {
+      "splitKey": "475299a2af69e8e5",
+      "issueId": "i-1042906993",
+      "type": "framing",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-19T09:41:22+00:00"
+    },
+    {
+      "splitKey": "48da2b326b48dd7d",
+      "issueId": "i-624407881",
+      "type": "conclusion",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-19T09:41:28+00:00"
+    },
+    {
+      "splitKey": "49aa354048bed7d5",
+      "issueId": "i-1965713953",
+      "type": "framing",
+      "label": "same",
+      "note": "",
+      "at": "2026-12-19T09:43:18+00:00"
+    },
+    {
+      "splitKey": "4b43a98cae25cc46",
+      "issueId": "i-3305057233",
+      "type": "framing",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-19T09:44:16+00:00"
+    },
+    {
+      "splitKey": "5d4aeef8c893086c",
+      "issueId": "i-2656174554",
+      "type": "framing",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:12:19+00:00"
+    },
+    {
+      "splitKey": "62d8f6b632fbacea",
+      "issueId": "i-1819950943",
+      "type": "number",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:12:30+00:00"
+    },
+    {
+      "splitKey": "633cc8c922ea3097",
+      "issueId": "i-2105879683",
+      "type": "framing",
+      "label": "unsupported",
+      "note": "",
+      "at": "2026-12-20T22:13:00+00:00"
+    },
+    {
+      "splitKey": "6367f6aa9094d71b",
+      "issueId": "i-1438083877",
+      "type": "framing",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:13:14+00:00"
+    },
+    {
+      "splitKey": "6c89bdacd38d9b25",
+      "issueId": "i-478808086",
+      "type": "number",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:13:20+00:00"
+    },
+    {
+      "splitKey": "71266e8fef53237f",
+      "issueId": "i-624407881",
+      "type": "framing",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:13:33+00:00"
+    },
+    {
+      "splitKey": "74d0fd85845dec1f",
+      "issueId": "i-821120474",
+      "type": "framing",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:13:57+00:00"
+    },
+    {
+      "splitKey": "78f390912628dda8",
+      "issueId": "i-624407881",
+      "type": "conclusion",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:14:42+00:00"
+    },
+    {
+      "splitKey": "81943b9f726dc7d3",
+      "issueId": "i-3494604732",
+      "type": "number",
+      "label": "basis",
+      "note": "",
+      "at": "2026-12-20T22:15:06+00:00"
+    },
+    {
+      "splitKey": "81cbf75209f60aaa",
+      "issueId": "i-615815413",
+      "type": "framing",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:15:12+00:00"
+    },
+    {
+      "splitKey": "8412538607701120",
+      "issueId": "i-1695486325",
+      "type": "conclusion",
+      "label": "same",
+      "note": "",
+      "at": "2026-12-20T22:15:23+00:00"
+    },
+    {
+      "splitKey": "8be6fcfe66031c48",
+      "issueId": "i-2244037139",
+      "type": "framing",
+      "label": "unsupported",
+      "note": "",
+      "at": "2026-12-20T22:15:36+00:00"
+    },
+    {
+      "splitKey": "8e2c84172c973cdb",
+      "issueId": "i-2105879683",
+      "type": "framing",
+      "label": "unsupported",
+      "note": "",
+      "at": "2026-12-20T22:16:17+00:00"
+    },
+    {
+      "splitKey": "9121e23f297d9137",
+      "issueId": "i-1965713953",
+      "type": "number",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:16:24+00:00"
+    },
+    {
+      "splitKey": "924b1cd14872fe53",
+      "issueId": "i-488396617",
+      "type": "framing",
+      "label": "unsupported",
+      "note": "",
+      "at": "2026-12-20T22:16:31+00:00"
+    },
+    {
+      "splitKey": "93f79f63140d2226",
+      "issueId": "i-3401777052",
+      "type": "framing",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:16:43+00:00"
+    },
+    {
+      "splitKey": "94a77b6d5cdc6064",
+      "issueId": "i-3305057233",
+      "type": "framing",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:16:48+00:00"
+    },
+    {
+      "splitKey": "964f9838b3e18faa",
+      "issueId": "i-1965713953",
+      "type": "framing",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:16:58+00:00"
+    },
+    {
+      "splitKey": "998df1ea2e6fe1c4",
+      "issueId": "i-2244037139",
+      "type": "conclusion",
+      "label": "same",
+      "note": "",
+      "at": "2026-12-20T22:17:20+00:00"
+    },
+    {
+      "splitKey": "99ef35f29f3df93b",
+      "issueId": "i-2175874234",
+      "type": "number",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:17:25+00:00"
+    },
+    {
+      "splitKey": "9c64ec2ac0c8df06",
+      "issueId": "i-821120474",
+      "type": "framing",
+      "label": "unsupported",
+      "note": "",
+      "at": "2026-12-20T22:17:35+00:00"
+    },
+    {
+      "splitKey": "9cbb5786e34e6589",
+      "issueId": "i-4286100720",
+      "type": "number",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:17:43+00:00"
+    },
+    {
+      "splitKey": "a150e6d46e96c44e",
+      "issueId": "i-231371324",
+      "type": "framing",
+      "label": "unsupported",
+      "note": "",
+      "at": "2026-12-20T22:17:51+00:00"
+    },
+    {
+      "splitKey": "a21cf55b563146a3",
+      "issueId": "i-1035195360",
+      "type": "framing",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:18:14+00:00"
+    },
+    {
+      "splitKey": "a5f18c3381c51ff0",
+      "issueId": "i-3955002646",
+      "type": "number",
+      "label": "same",
+      "note": "",
+      "at": "2026-12-20T22:18:20+00:00"
+    },
+    {
+      "splitKey": "a88f2b1a16d1845e",
+      "issueId": "i-231371324",
+      "type": "conclusion",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:18:27+00:00"
+    },
+    {
+      "splitKey": "abc45dee7b6fdd0b",
+      "issueId": "i-4286100720",
+      "type": "framing",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:18:40+00:00"
+    },
+    {
+      "splitKey": "b522b2b53f7c5f15",
+      "issueId": "i-2244037139",
+      "type": "framing",
+      "label": "unsupported",
+      "note": "",
+      "at": "2026-12-20T22:18:50+00:00"
+    },
+    {
+      "splitKey": "bb548086d1a31125",
+      "issueId": "i-639958796",
+      "type": "framing",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:19:10+00:00"
+    },
+    {
+      "splitKey": "c8326b9f107ac164",
+      "issueId": "i-1035195360",
+      "type": "framing",
+      "label": "unsupported",
+      "note": "",
+      "at": "2026-12-20T22:19:22+00:00"
+    },
+    {
+      "splitKey": "cbb5dbf1d6ec82cd",
+      "issueId": "i-3305057233",
+      "type": "framing",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:19:26+00:00"
+    },
+    {
+      "splitKey": "cf9f34e6c31eea88",
+      "issueId": "i-3596768494",
+      "type": "framing",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:19:37+00:00"
+    },
+    {
+      "splitKey": "d37765e0910af45b",
+      "issueId": "i-3442934191",
+      "type": "framing",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:19:46+00:00"
+    },
+    {
+      "splitKey": "d9fda4ce81e8d9f5",
+      "issueId": "i-1438083877",
+      "type": "number",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:19:54+00:00"
+    },
+    {
+      "splitKey": "da0654e8694aa4fb",
+      "issueId": "i-615815413",
+      "type": "framing",
+      "label": "unsupported",
+      "note": "",
+      "at": "2026-12-20T22:20:05+00:00"
+    },
+    {
+      "splitKey": "ddf7c2ce0f103deb",
+      "issueId": "i-3442934191",
+      "type": "framing",
+      "label": "same",
+      "note": "",
+      "at": "2026-12-20T22:20:25+00:00"
+    },
+    {
+      "splitKey": "e02683365642d9dc",
+      "issueId": "i-105682790",
+      "type": "conclusion",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:20:39+00:00"
+    },
+    {
+      "splitKey": "e69ef2bf49d97e3f",
+      "issueId": "i-2656174554",
+      "type": "framing",
+      "label": "unsupported",
+      "note": "",
+      "at": "2026-12-20T22:20:49+00:00"
+    },
+    {
+      "splitKey": "e79826e09a0f9c72",
+      "issueId": "i-3401777052",
+      "type": "framing",
+      "label": "unsupported",
+      "note": "",
+      "at": "2026-12-20T22:20:59+00:00"
+    },
+    {
+      "splitKey": "ea94e3da481aedf9",
+      "issueId": "i-488396617",
+      "type": "conclusion",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:22:06+00:00"
+    },
+    {
+      "splitKey": "ee5d2c93d4597d31",
+      "issueId": "i-231371324",
+      "type": "number",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:22:12+00:00"
+    },
+    {
+      "splitKey": "f00873188376d8e8",
+      "issueId": "i-1042906993",
+      "type": "number",
+      "label": "real",
+      "note": "",
+      "at": "2026-12-20T22:22:18+00:00"
+    }
+  ],
+  "pairLabels": []
+}

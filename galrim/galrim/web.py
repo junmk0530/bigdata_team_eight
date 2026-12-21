@@ -1,12 +1,14 @@
 import json
+import os
 import threading
 import time
 import urllib.parse
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import health
+from . import health, mode
 from .analytics import summarize
+from .compose import comparison_for
 from .evaluate import PAIR_LABELS, SPLIT_LABELS, review_queue
 from .page import render_analytics, render_home, render_issue, render_message, render_review, render_review_pairs
 from .pipeline import ask, find, load, refresh
@@ -24,7 +26,19 @@ def _who(params: dict) -> str:
     return " ".join((params.get("who") or [""])[0].split())[:20]
 
 
+LIMITER = mode.build_limiter()
+CLOSED_IN_PUBLIC = ("/review", "/refresh", "/health")
+
+
 class Handler(BaseHTTPRequestHandler):
+    def _visitor(self) -> str:
+        forwarded = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+        return (forwarded or self.client_address[0])[:64]
+
+    def _closed(self, path: str) -> bool:
+        """공개 모드에서는 수집·검수·상태 재확인을 닫는다."""
+        return mode.public() and any(path == base or path.startswith(base + "/") for base in CLOSED_IN_PUBLIC)
+
     def _send(self, body: str, status: int = 200, content_type: str = "text/html; charset=utf-8") -> None:
         data = body.encode("utf-8")
         self.send_response(status)
@@ -44,6 +58,9 @@ class Handler(BaseHTTPRequestHandler):
         path = parsed.path
         params = urllib.parse.parse_qs(parsed.query)
         result = load()
+        if self._closed(path):
+            self._send(render_message("공개 서비스에서는 제공하지 않는 화면입니다", "이 화면은 팀 내부용입니다.", result), 404)
+            return
         if path == "/":
             field = (params.get("field") or [""])[0]
             self._send(render_home(result, field=field))
@@ -83,6 +100,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = self.path.split("?", 1)[0]
+        if self._closed(path):
+            self._send(render_message("공개 서비스에서는 사용할 수 없는 기능입니다", "기사 수집은 서버가 주기적으로 알아서 합니다.", load()), 403)
+            return
         if path in ("/review/split", "/review/pair"):
             form = self._form()
             who = _who({"who": [form.get("who", "")]})
@@ -110,11 +130,25 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path.startswith("/issue/") and path.endswith("/compare"):
             issue_id = path.removeprefix("/issue/").removesuffix("/compare").strip("/")
+            limited = mode.public()
+            if limited:
+                issue = find(load(), issue_id)
+                saved = comparison_for(issue) if issue else None
+                if saved and saved.get("splits"):  # 저장된 분석은 공개 서비스에서 덮어쓰지 않는다
+                    self._redirect("/issue/" + issue_id)
+                    return
+                allowed, reason = LIMITER.begin(self._visitor())
+                if not allowed:
+                    self._send(render_message("지금은 AI 비교를 실행할 수 없습니다", reason, load(), back="/issue/" + issue_id), 429)
+                    return
             try:
                 comparison = ask(issue_id)
             except Exception as error:
                 self._send(render_message("갈린 말을 찾지 못했습니다", str(error), load()), 502)
                 return
+            finally:
+                if limited:
+                    LIMITER.finish()
             if comparison is None:
                 self._send(render_message("이슈가 없습니다", "7일이 지나 빠졌거나 묶음이 바뀌었습니다. 순위에서 다시 골라 주세요.", load()), 404)
                 return
@@ -164,6 +198,8 @@ def serve(port: int = 8775, every: int = 30) -> None:
     health.refresh_async()
     if every > 0:
         threading.Thread(target=_collect_every, args=(every,), daemon=True).start()
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    print(f"http://127.0.0.1:{port}  ({every}분마다 수집)" if every > 0 else f"http://127.0.0.1:{port}")
+    host = os.environ.get("GALRIM_HOST", "").strip() or "127.0.0.1"
+    server = ThreadingHTTPServer((host, port), Handler)
+    notes = [f"{every}분마다 수집" if every > 0 else "수집 끔", "공개 모드" if mode.public() else "로컬 모드"]
+    print(f"http://{host}:{port}  ({', '.join(notes)})")
     server.serve_forever()

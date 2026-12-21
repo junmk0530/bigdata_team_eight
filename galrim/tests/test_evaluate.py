@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from galrim.compose import CONTROL_SOURCES, control_pack, verify_splits
 from galrim.evaluate import (
@@ -8,6 +9,7 @@ from galrim.evaluate import (
     fleiss_kappa,
     majority,
     pair_report,
+    review_queue,
     split_key,
     split_report,
 )
@@ -143,6 +145,22 @@ class ReviewStoreTests(unittest.TestCase):
         split = _split("17조7000억원", "17조5000억원")
         flipped = dict(split, sides=list(reversed(split["sides"])))
         self.assertEqual(split_key("i-1", split), split_key("i-1", flipped))
+
+    def test_split_key_separates_splits_quoting_the_same_sentences(self):
+        # 실제 데이터에서 S&P500과 다우존스30 갈림이 같은 문장을 인용해 키가 겹쳤다.
+        first = dict(_split("17조7000억원", "17조5000억원"), topic="S&P500 마감")
+        second = dict(first, topic="다우존스30 마감")
+        self.assertNotEqual(split_key("i-1", first), split_key("i-1", second))
+        changed_raw = dict(first, sides=[dict(side, raw=side["raw"] + "x") for side in first["sides"]])
+        self.assertNotEqual(split_key("i-1", first), split_key("i-1", changed_raw))
+
+    def test_review_queue_collapses_exact_duplicates(self):
+        split = _split("17조7000억원", "17조5000억원")
+        issue = {"id": "i-1", "headline": "h", "articles": []}
+        with mock.patch("galrim.evaluate.load_comparisons", return_value={"i-1": {}}), \
+                mock.patch("galrim.evaluate.resolve_comparison", return_value={"splits": [split, dict(split)]}):
+            queue = review_queue({"issues": [issue]})
+        self.assertEqual(len(queue), 1)
 
     def test_review_pages_render_blind(self):
         issue = {"id": "i-1", "headline": "국고채", "articles": []}

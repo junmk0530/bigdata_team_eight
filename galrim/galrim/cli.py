@@ -4,15 +4,17 @@ import sys
 from .pipeline import analyze_runs, analyze_top, rebuild, refresh, run_controls, run_plants, sample_pairs, tune
 
 USAGE = (
-    "사용법: python -m galrim refresh | rebuild | analyze [이슈 수] [--force] [--run [이름]] | "
+    "사용법: python -m galrim restore-data [--force] | pack-data | "
+    "refresh | rebuild | analyze [이슈 수] [--force] [--run [이름]] | "
     "runs [이름...] | snapshot 이름 모델앞부분 | use-run 이름 | "
     "export-labels 파일.json 검수자 | import-labels 파일.json... | "
+    "push-review [쌍 수] [--prune] | pull-labels [--save 폴더] | review-status | "
     "control [이슈 수] | plant [이슈 수] | sample-pairs [쌍 수] | tune | evaluate | health | "
-    "serve [포트] [수집 간격 분, 0이면 끔]"
+    "serve [포트] [수집 간격 분, 기본 0이면 끔]"
 )
 COMMANDS = {
-    "refresh", "rebuild", "analyze", "runs", "snapshot", "use-run", "control", "plant", "export-labels", "import-labels",
-    "sample-pairs", "tune", "evaluate", "health", "serve",
+    "restore-data", "pack-data", "refresh", "rebuild", "analyze", "runs", "snapshot", "use-run", "control", "plant", "export-labels", "import-labels",
+    "push-review", "pull-labels", "review-status", "sample-pairs", "tune", "evaluate", "health", "serve",
 }
 
 
@@ -34,11 +36,64 @@ def _print_result(result: dict) -> None:
         )
 
 
+def _cloud(command: str, args: list[str]) -> None:
+    from datetime import datetime, timezone
+    from pathlib import Path
+    from . import labelsync, reviewcloud
+    from .evaluate import PAIR_LABELS, SPLIT_LABELS, review_queue
+    from .pipeline import load
+    from .store import load_articles_by_ids, load_pair_samples
+
+    try:
+        if command == "push-review":
+            limit = int(args[0]) if args else 100
+            samples = load_pair_samples()
+            ids = sorted({row["leftId"] for row in samples} | {row["rightId"] for row in samples})
+            splits = reviewcloud.split_items(review_queue(load()))
+            pairs = reviewcloud.pair_items(samples, load_articles_by_ids(ids), limit)
+            print(f"갈림 {reviewcloud.push('split', splits, prune='--prune' in args)}건, "
+                  f"기사 쌍 {reviewcloud.push('pair', pairs, prune='--prune' in args)}건을 올렸습니다.")
+        elif command == "review-status":
+            state = reviewcloud.status()
+            print("올린 항목:", state.get("items"))
+            for row in state.get("labels") or []:
+                print(f"  {row['annotator']} · {'갈림' if row['kind'] == 'split' else '기사 쌍'} {row['count']}건 (마지막 {row['last'][:16]})")
+        else:
+            payloads = reviewcloud.pull(datetime.now(timezone.utc).isoformat())
+            if "--save" in args:
+                for path in reviewcloud.save_files(payloads, Path(args[args.index("--save") + 1])):
+                    print("저장:", path)
+            split_keys, pair_keys = labelsync.current_keys()
+            for payload in payloads.values():
+                stats = labelsync.import_labels(payload, split_keys, pair_keys, set(SPLIT_LABELS), set(PAIR_LABELS))
+                print(
+                    f"{stats['annotator']}: 갈림 {stats['splitAdded']}건 추가·{stats['splitKept']}건 유지·{stats['splitUnknown']}건 다른 데이터, "
+                    f"기사 쌍 {stats['pairAdded']}건 추가·{stats['pairKept']}건 유지·{stats['pairUnknown']}건 다른 데이터"
+                )
+            if not payloads:
+                print("아직 판정이 없습니다.")
+    except (reviewcloud.CloudError, ValueError, IndexError) as error:
+        raise SystemExit(str(error) or "인자를 확인해 주세요.") from None
+
+
 def main(argv: list[str] | None = None) -> None:
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] not in COMMANDS:
         raise SystemExit(USAGE)
     command = argv[0]
+    if command in ("restore-data", "pack-data"):
+        from . import snapshot
+        try:
+            if command == "pack-data":
+                manifest = snapshot.pack()
+                size = snapshot.ARCHIVE_PATH.stat().st_size / 2**20
+                print(f"{snapshot.ARCHIVE_PATH} ({size:.1f}MB)에 {len(manifest['files'])}개 파일을 묶었습니다.")
+            else:
+                manifest = snapshot.restore(force="--force" in argv)
+                print(f"스냅샷({manifest['createdAt']})의 {len(manifest['files'])}개 파일을 data 폴더에 풀고 해시를 확인했습니다.")
+        except (FileNotFoundError, FileExistsError, ValueError) as error:
+            raise SystemExit(str(error)) from None
+        return
     if command == "refresh":
         result = refresh()
         _print_result(result)
@@ -111,8 +166,12 @@ def main(argv: list[str] | None = None) -> None:
         from .evaluate import PAIR_LABELS, SPLIT_LABELS
         if len(argv) < 2:
             raise SystemExit("사용법: python -m galrim import-labels 파일.json [파일.json ...]")
+        from glob import glob
+        names = [match for name in argv[1:] for match in (sorted(glob(name)) if any(c in name for c in "*?[") else [name])]
+        if not names:
+            raise SystemExit(f"맞는 파일이 없습니다: {' '.join(argv[1:])}")
         split_keys, pair_keys = labelsync.current_keys()
-        for name in argv[1:]:
+        for name in names:
             try:
                 stats = labelsync.import_labels(
                     labelsync.read_file(Path(name)), split_keys, pair_keys, set(SPLIT_LABELS), set(PAIR_LABELS),
@@ -125,6 +184,9 @@ def main(argv: list[str] | None = None) -> None:
                 f"{stats['splitUnknown']}건 다른 데이터, 기사 쌍 {stats['pairAdded']}건 추가·{stats['pairKept']}건 유지·"
                 f"{stats['pairUnknown']}건 다른 데이터, 형식 오류 {stats['invalid']}건"
             )
+        return
+    if command in ("push-review", "pull-labels", "review-status"):
+        _cloud(command, argv[1:])
         return
     if command == "plant":
         rows = run_plants(int(argv[1]) if len(argv) > 1 else 10)
@@ -158,7 +220,7 @@ def main(argv: list[str] | None = None) -> None:
         return
     from .web import serve
     port = int(argv[1]) if len(argv) > 1 else 8775
-    every = int(argv[2]) if len(argv) > 2 else 30
+    every = int(argv[2]) if len(argv) > 2 else 0
     serve(port, every)
 
 

@@ -5,7 +5,7 @@ import re
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 
-from . import health, llm
+from . import health, llm, mode
 from .analytics import TYPE_LABELS, summarize
 from .compose import compared_issue_ids, comparison_for
 from .evaluate import PAIR_LABELS, SPLIT_LABELS
@@ -522,11 +522,11 @@ def _health_banner() -> str:
     state = health.status()
     if state["ok"] is not False:
         return ""
-    return (
-        f"<div class='empty-box'><b>AI 모델 연결 불가</b> · {_esc(state['message'])} "
+    retry = "" if mode.public() else (
         "<form method='post' action='/health' style='display:inline'>"
-        "<button type='submit' class='ghost'>다시 확인</button></form></div>"
+        "<button type='submit' class='ghost'>다시 확인</button></form>"
     )
+    return f"<div class='empty-box'><b>AI 모델 연결 불가</b> · {_esc(state['message'])} {retry}</div>"
 
 
 def _basis_line(div: dict) -> str:
@@ -621,6 +621,8 @@ def _shell(
     home_here = " aria-current='page'" if nav == "home" else ""
     ana_here = " aria-current='page'" if nav == "analytics" else ""
     rev_here = " aria-current='page'" if nav == "review" else ""
+    public = mode.public()
+    review_link = "" if public else f"<a href='/review'{rev_here}>사람 검수</a>"
     return (
         "<!doctype html><html lang='ko'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'>"
@@ -634,11 +636,14 @@ def _shell(
         "<nav class='nav-main' aria-label='주요 메뉴'>"
         f"<a href='/'{home_here}>이슈 데스크</a>"
         f"<a href='/analytics'{ana_here}>분석 리포트</a>"
-        f"<a href='/review'{rev_here}>사람 검수</a>"
+        f"{review_link}"
         "</nav>"
         "<div class='masthead-meta'>"
-        f"<form class='refresh' method='post' action='/refresh'>{status}<button type='submit' class='ghost'>기사 갱신</button></form>"
-        "</div></div></header>"
+        + (
+            f"<div class='refresh'>{status}</div>" if public
+            else f"<form class='refresh' method='post' action='/refresh'>{status}<button type='submit' class='ghost'>기사 갱신</button></form>"
+        )
+        + "</div></div></header>"
         f"{fields_html}"
         f"<div class='wrap page-body'><main id='main'>{body}</main></div>"
         "</body></html>"
@@ -846,12 +851,22 @@ def render_issue(result: dict, issue: dict) -> str:
             "인용 문장이 원문에 있는지 대조합니다.</span>"
         )
 
-    action_bar = (
-        "<div class='action-bar'>"
-        f"{meta_bar}"
-        f"<form method='post' action='/issue/{_esc(issue['id'])}/compare'>"
-        f"<button type='submit'>{_esc(label)}</button></form></div>"
-    )
+    if mode.public():
+        # 공개 서비스: 저장된 분석은 덮어쓰지 못하게 버튼을 없애고, 새 분석은 호출 한도 안에서만 연다.
+        if saved and splits:
+            form = ""
+        else:
+            note = f"<span class='meta'>호출 한도: 방문자당 {mode.build_limiter().per_visitor}초에 1회, 하루 전체 {mode.build_limiter().daily}회</span>"
+            form = (
+                f"{note}<form method='post' action='/issue/{_esc(issue['id'])}/compare'>"
+                f"<button type='submit'>{_esc(label)}</button></form>"
+            )
+    else:
+        form = (
+            f"<form method='post' action='/issue/{_esc(issue['id'])}/compare'>"
+            f"<button type='submit'>{_esc(label)}</button></form>"
+        )
+    action_bar = f"<div class='action-bar'>{meta_bar}{form}</div>"
 
     blocks = []
     for div in splits:
@@ -1147,7 +1162,10 @@ def _evaluation_section(ev: dict) -> str:
             f"<p class='small-note'>과반 라벨 기준. 동률 {sp['undecided']}건 제외 · {kappa_txt} · 검수자 {', '.join(map(_esc, sp['annotators']))}</p>"
         )
     else:
-        split_html = "<div class='empty-box'>아직 판정된 갈림이 없습니다. 상단 <a href='/review'>사람 검수</a>에서 판정하세요.</div>"
+        split_html = (
+            "<div class='empty-box'>아직 사람이 판정한 갈림이 없습니다.</div>" if mode.public()
+            else "<div class='empty-box'>아직 판정된 갈림이 없습니다. 상단 <a href='/review'>사람 검수</a>에서 판정하세요.</div>"
+        )
 
     if pr["decided"]:
         method_rows = "".join(
@@ -1170,7 +1188,8 @@ def _evaluation_section(ev: dict) -> str:
             f"<tbody>{strata_rows}</tbody></table></div>"
         )
     elif pr["sampled"]:
-        pair_html = f"<div class='empty-box'>기사 쌍 {pr['sampled']}건이 뽑혀 있습니다. <a href='/review/pairs'>기사 쌍 검수</a>에서 판정하세요.</div>"
+        pair_link = "기사 쌍 검수" if mode.public() else "<a href='/review/pairs'>기사 쌍 검수</a>"
+        pair_html = f"<div class='empty-box'>기사 쌍 {pr['sampled']}건이 뽑혀 있습니다. {pair_link}에서 판정이 끝나면 정밀도가 계산됩니다.</div>"
     else:
         pair_html = "<div class='empty-box'><code>python -m galrim sample-pairs 200</code>으로 판정할 기사 쌍을 먼저 뽑으세요.</div>"
 

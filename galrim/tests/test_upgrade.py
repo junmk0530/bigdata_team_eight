@@ -17,6 +17,21 @@ from galrim.store import (
     save_window_articles,
 )
 
+try:
+    from sandbox import IsolatedData
+except ImportError:
+    from tests.sandbox import IsolatedData
+
+_DATA = IsolatedData()
+
+
+def setUpModule():
+    _DATA.start()
+
+
+def tearDownModule():
+    _DATA.stop()
+
 
 def _art(aid: str, title: str, source: str, cat: str = "정치") -> dict:
     return {

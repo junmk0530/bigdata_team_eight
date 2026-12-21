@@ -3,6 +3,8 @@ node_modules/
 __pycache__/
 *.pyc
 .env
+review-web/.vercel/
+review-web/setup-passcodes.sql
 data/cache/
 data/llm_sandbox/
 data/live.json

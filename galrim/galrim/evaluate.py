@@ -28,8 +28,9 @@ SEED = 13
 
 
 def split_key(issue_id: str, split: dict) -> str:
-    sides = sorted(f"{side.get('source')}:{side.get('sentence')}" for side in split.get("sides") or [])
-    return hashlib.sha256(f"{issue_id}|{'|'.join(sides)}".encode("utf-8")).hexdigest()[:16]
+    """같은 문장을 인용해도 주제나 갈린 표현이 다르면 다른 갈림이다(예: S&P500과 다우존스30)."""
+    sides = sorted(f"{side.get('source')}:{side.get('sentence')}:{side.get('raw') or ''}" for side in split.get("sides") or [])
+    return hashlib.sha256(f"{issue_id}|{split.get('topic') or ''}|{'|'.join(sides)}".encode("utf-8")).hexdigest()[:16]
 
 
 def pair_key(left_id: str, right_id: str) -> str:
@@ -39,13 +40,16 @@ def pair_key(left_id: str, right_id: str) -> str:
 def review_queue(result: dict | None) -> list[dict]:
     """현재 이슈 묶음과 스탬프가 맞는 저장 갈림을 검수 대상으로 펼친다."""
     comparisons = load_comparisons()
-    queue = []
+    queue, seen = [], set()
     for issue in (result or {}).get("issues") or []:
         saved = resolve_comparison(comparisons.get(issue["id"]), issue)
         if saved is None:
             continue
         for split in saved.get("splits") or []:
-            queue.append({"key": split_key(issue["id"], split), "issue": issue, "split": split})
+            key = split_key(issue["id"], split)
+            if key not in seen:  # 완전히 같은 갈림이 두 번 나오면 한 번만 판정한다
+                seen.add(key)
+                queue.append({"key": key, "issue": issue, "split": split})
     return queue
 
 

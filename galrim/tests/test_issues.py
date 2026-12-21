@@ -7,6 +7,22 @@ from galrim.page import marked, render_home, render_issue
 from galrim.pipeline import build
 from galrim.rank import issue_category, ranking, rankings, score
 
+try:
+    from sandbox import IsolatedData
+except ImportError:
+    from tests.sandbox import IsolatedData
+
+_DATA = IsolatedData()
+
+
+def setUpModule():
+    _DATA.start()
+
+
+def tearDownModule():
+    _DATA.stop()
+
+
 NOW = datetime(2026, 12, 2, 3, 0, tzinfo=timezone.utc)
 
 

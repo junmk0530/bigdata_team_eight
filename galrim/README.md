@@ -60,7 +60,9 @@ Cursor는 도구를 모두 끈 채 빈 폴더(`data/llm_sandbox`)에서 실행�
 
 라벨 정의와 판정 순서는 [docs/labeling-guide.md](docs/labeling-guide.md)에 있다. 팀원 모두가 같은 기준으로 독립 판정한다.
 
-각자 PC에서 같은 데이터(`data/galrim.db`, `data/live.json`)로 `serve 8775 0`을 켜 판정하고, `export-labels 파일.json 이름`으로 라벨만 내보낸다. 담당자는 `import-labels 파일.json...`로 합친다. 다른 데이터로 판정한 라벨은 걸러 건수로 알려 주고, 같은 파일을 다시 합쳐도 결과가 같다. 자세한 절차는 가이드의 3-1절.
+이번 검수는 `review-web/`(Supabase + Vercel 정적 페이지)에서 했다. 담당자가 `push-review`로 항목을 올리고, 팀원은 링크와 팀 암호로 들어가 서로의 판정을 보지 않은 채 판정했다. `pull-labels --save data/labels`로 내려받아 합쳤고, 원본 라벨 파일은 `data/labels/`에 있다. 키 없이도 `import-labels data/labels/*.json`으로 다시 합칠 수 있으며 같은 파일을 다시 합쳐도 결과가 같다.
+
+인터넷 없이 각자 PC에서 판정할 때는 같은 데이터로 `serve`를 켜 `/review`에서 판정하고 `export-labels 파일.json 이름`으로 내보낸다. 자세한 절차는 가이드의 3절.
 
 ## 모델 비교와 대조군
 
@@ -72,25 +74,83 @@ Cursor는 도구를 모두 끈 채 빈 폴더(`data/llm_sandbox`)에서 실행�
 
 ## 실행
 
-Python 3.11, `kiwipiepy`, `numpy`가 필요하다.
+Python 3.11에서 확인했다. 모든 명령은 이 `galrim` 폴더에서 실행한다. 아래 1~3단계는 API 키도, 인터넷 수집도 필요 없다.
+
+### 1. 설치
 
 ```powershell
-..\issue-jongmok\.venv\Scripts\python.exe -m unittest discover -s tests
-..\issue-jongmok\.venv\Scripts\python.exe -m galrim refresh
-..\issue-jongmok\.venv\Scripts\python.exe -m galrim rebuild
-..\issue-jongmok\.venv\Scripts\python.exe -m galrim analyze 16
-..\issue-jongmok\.venv\Scripts\python.exe -m galrim control 10
-..\issue-jongmok\.venv\Scripts\python.exe -m galrim plant 10
-..\issue-jongmok\.venv\Scripts\python.exe -m galrim analyze 40 --run gemini-3.5-flash-lite
-..\issue-jongmok\.venv\Scripts\python.exe -m galrim runs
-..\issue-jongmok\.venv\Scripts\python.exe -m galrim sample-pairs 200
-..\issue-jongmok\.venv\Scripts\python.exe -m galrim tune
-..\issue-jongmok\.venv\Scripts\python.exe -m galrim evaluate
-..\issue-jongmok\.venv\Scripts\python.exe -m galrim serve
+# Windows PowerShell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 ```
 
-- 사람 검수: http://127.0.0.1:8775/review
+```bash
+# macOS / Linux
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+### 2. 테스트와 데이터 복원
+
+```bash
+python -m unittest discover -s tests
+python -m galrim restore-data
+```
+
+- 테스트는 데이터·키 없이 돈다(`Ran 142 tests ... OK`).
+- `restore-data`는 저장소에 든 `snapshot/galrim-data.zip`(40MB)을 `data/`에 풀고 SHA-256을 대조한다. 2026-12-19에 수집한 최근 7일 기사 10,765건, AI 비교 결과, 군집 벤치마크 기록, 팀원 3명의 검수 라벨이 들어 있다. 다시 풀 때는 `--force`.
+
+### 3. 결과 재현 (키 불필요)
+
+```bash
+python -m galrim evaluate     # 사람 검수 기준 갈림 정밀도·κ, 군집 정밀도/재현율, 대조군
+python -m galrim runs         # 모델별 실행 기록 비교 (같은 입력 40건)
+python -m galrim rebuild      # 저장된 7일 기사로 하이브리드 군집화·벤치마크 재계산 (수 분)
+python -m galrim serve        # http://127.0.0.1:8775 (수집 끔)
+```
+
+`python -m galrim tune`은 판정된 기사 쌍으로 하이브리드 임계값 격자(코사인 5 × 병합 4)를 채점한다. 칸마다 10,765건을 다시 군집화해 1시간 가까이 걸리므로 재현 확인에서는 생략해도 된다.
 
 - 이슈 데스크: http://127.0.0.1:8775
 - 분석 리포트: http://127.0.0.1:8775/analytics
 - JSON 요약: http://127.0.0.1:8775/api/summary
+
+`serve`는 기본으로 수집을 끈다. 새 기사를 받으면 7일 창이 현재 시각으로 옮겨져 스냅샷과 결과가 달라지기 때문이다. 키가 없으면 이미 분석된 이슈는 그대로 보이고, 새 비교 요청만 "모델 연결 불가"로 안내한다.
+
+### 4. 실시간 수집과 AI 비교 (선택, 키 필요)
+
+[모델 키 설정](#모델-키-설정)대로 `.env`를 만든 뒤 실행한다. 수집은 인터넷만, 비교는 모델 키가 필요하다.
+
+```bash
+python -m galrim health                      # 모델 연결 확인
+python -m galrim refresh                     # RSS 수집 → 본문 → 군집화
+python -m galrim analyze 16                  # 상위 이슈 배치 비교
+python -m galrim control 10                  # 음성 대조군
+python -m galrim plant 10                    # 양성 대조군
+python -m galrim analyze 40 --run 이름        # 모델별 실행 기록
+python -m galrim sample-pairs 200            # 검수용 기사 쌍 추가
+python -m galrim serve 8775 30               # 30분마다 수집하며 서비스
+```
+
+Cursor 공급자는 `pip install -r requirements-cursor.txt`(Windows는 `npm install`)가 추가로 필요하다.
+
+## 결과 (스냅샷 기준)
+
+| 항목 | 값 |
+|---|---|
+| 최근 7일 기사 / 본문 확보 | 10,765건 / 9,510건(88.3%) |
+| 최대 군집 크기 (베이스라인 → 하이브리드) | 2,330건 → 95건 |
+| 군집 정밀도 / 재현율 (베이스라인) | 0.283 / 0.841 |
+| 군집 정밀도 / 재현율 (하이브리드) | 0.853 / 0.312 |
+| 기사 쌍 검수자 일치도 (2명, Fleiss κ) | 0.96 |
+| 갈림 정밀도 (3명 과반, 49건) | 73.5% (프레이밍 85.2%, 결론 60.0%, 수치 58.3%) |
+| 갈림 검수자 일치도 (3명, Fleiss κ) | 0.111 |
+| 음성 대조군 오탐 | 0/10 (Cursor composer-2.5, Gemini 3.5 flash-lite 각각) |
+| 양성 대조군 정확 탐지 | Cursor 9/10, Gemini 7/9 |
+
+- 하이브리드는 정밀도를 크게 올리는 대신 재현율이 낮다. 군집이 잘게 나뉘어 같은 사건이 둘로 갈리는 경우가 있다.
+- 기사 쌍은 층마다 23~27쌍만 판정돼 재현율 추정의 오차가 크다. 한 명(SJH)은 기사 쌍을 판정하지 않았다.
+- 갈림 κ가 낮다. 네 라벨(실제 갈림 / 기준 차이 / 표현만 다름 / 근거 부족)의 경계가 사람에게도 모호하다는 뜻이다. 특히 수치 갈림은 기준 시점·지표 차이(`basis`)와 구분이 어렵다.
+- 인용 대조 통과율 100%는 인용이 원문에 있다는 뜻일 뿐, 갈림이 맞다는 뜻이 아니다.
